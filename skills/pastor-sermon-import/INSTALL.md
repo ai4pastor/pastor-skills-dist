@@ -44,7 +44,9 @@ Claude Code를 열고 그대로 입력해 주세요.
 ## 준비물
 
 1. **Claude Code**
-2. **Python 3** (대부분의 환경에 이미 있습니다)
+2. **Python 3** — 맥은 명령줄 도구(`xcode-select --install`)에 들어 있고, **새 윈도우에는 없습니다**
+   (PowerShell에서 `winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements`
+   — 내 계정에만 설치해 관리자 창이 뜨지 않습니다. 설치 뒤에는 창을 새로 여세요)
 
 ## 사용 (4단계)
 

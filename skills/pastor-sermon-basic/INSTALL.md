@@ -103,8 +103,11 @@ Claude Code에서 이렇게 말씀하시면 됩니다.
 ## 준비물
 
 1. **Claude Code**
-2. **Python 3** (macOS·대부분의 환경에 이미 있습니다). 윈도우에서 `python3` 명령이
-   없다고 하면 `py -3` 로 실행하시면 됩니다 — Claude가 알아서 처리합니다.
+2. **Python 3** — 맥은 명령줄 도구(`xcode-select --install`)에 들어 있습니다. **새 윈도우에는 없습니다** —
+   `py -3 --version` 이 안 되면 Claude에게 "파이썬 설치해 줘"라고 하시거나, PowerShell에서
+   `winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements`
+   를 실행하세요(내 계정에만 설치해 관리자 창이 뜨지 않습니다). 설치 뒤에는 창을 새로 여세요.
+   윈도우에서 `python3` 명령이 없다고 하면 `py -3` 로 실행하시면 됩니다 — Claude가 알아서 처리합니다.
 
 ## 안심하셔도 되는 것
 

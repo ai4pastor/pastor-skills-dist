@@ -120,22 +120,32 @@ MIT — 목사님 환경에 맞게 고쳐 쓰셔도 됩니다.
 
 사용자가 이 리포 주소와 함께 "설치해 줘" 라고 했다면 아래 순서로 진행하세요.
 사용자는 목회자이고 터미널에 익숙하지 않을 수 있습니다. 한국어로 안내하세요.
+첫 명령을 실행하기 전에 한 번 알려 주세요: "제가 명령을 실행할 때마다 영어로 허락을 묻는 창
+(Do you want to proceed?)이 뜹니다. `Yes` 가 골라진 그대로 Enter를 눌러 주세요."
 
-**1단계 — 플러그인 설치를 안내한다 (권장 경로)**
+**1단계 — 플러그인 설치 (권장 경로)**
 
-슬래시 명령은 사용자가 직접 입력해야 합니다. 대신 실행할 수 없으므로,
-아래 두 줄을 **한 번에 하나씩** 보여주고 입력을 요청하세요.
+아래 명령은 Claude 가 직접 실행하세요 — `claude plugin` 명령은 Claude Code 세션 안의 셸에서도 됩니다.
+주소는 https 전체 주소를 쓰세요. 짧은 주소(`ai4pastor/pastor-skills-dist`)는 SSH 부터 시도해서
+SSH 키가 없는 컴퓨터에서 멈출 수 있습니다.
 
-```text
-/plugin marketplace add ai4pastor/pastor-skills-dist
+```bash
+claude plugin marketplace add https://github.com/ai4pastor/pastor-skills-dist
+claude plugin install pastor-skills@ai4pastor
+claude plugin list
 ```
 
-```text
-/plugin install pastor-skills@ai4pastor
-```
+- `claude plugin list` 에 `pastor-skills@ai4pastor` 가 enabled 로 보이면 설치된 것입니다.
+  이미 추가·설치돼 있다는 글(`already`)이 나와도 괜찮습니다.
+- `Failed to clone marketplace repository: Command 'git' not found` 가 나오면 Git 이 없는 것입니다.
+  맥은 `xcode-select --install`(설치 창에서 사용자가 「설치」), 윈도우는
+  `winget install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements`
+  (관리자 창이 뜨면 사용자가 「예」)를 안내하세요. 윈도우는 설치 뒤 PowerShell 창을 모두 닫고
+  Claude Code 를 다시 켜야 Git 이 보입니다 — 같은 대화에서 다시 시도하지 마세요.
+- 설치가 끝나면 Claude Code 를 다시 시작해야 스킬이 보입니다. 사용자에게 `/exit` → `claude` 를 안내하세요.
 
-그다음 `/` 를 입력해 목록에 `pastor-skills:pastor-sermon-basic` 이 보이는지
-확인하도록 안내하세요.
+사용자가 직접 입력하고 싶어 하면 슬래시 명령도 됩니다 —
+`/plugin marketplace add ai4pastor/pastor-skills-dist` → `/plugin install pastor-skills@ai4pastor`.
 
 **2단계 — 위 방법이 안 될 때만 직접 설치한다**
 
@@ -161,6 +171,11 @@ ls ~/.claude/skills/ | grep pastor-
 
 `pastor-sermon-basic` 으로 시작하도록 안내하세요. 사용자가 "설교 정리해줘" 라고
 말하면 그 스킬이 폴더 위치를 물어보며 설정을 시작합니다.
+
+설교 정리·묵상·심방 스킬은 파이썬 3 를 씁니다. 맥은 명령줄 도구에 들어 있고, **새 윈도우에는 없습니다.**
+윈도우에서 `py -3 --version` 이 안 되면
+`winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements`
+를 안내하세요(내 계정에만 설치해 관리자 창이 뜨지 않습니다). 설치 뒤에는 창을 새로 열어야 보입니다.
 
 `.docx` 설교 파일을 쓰는 사용자에게는 pandoc이 필요합니다
 (macOS `brew install pandoc` / Windows `winget install --id JohnMacFarlane.Pandoc`).

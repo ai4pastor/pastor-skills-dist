@@ -35,9 +35,16 @@ except (AttributeError, ValueError):
     pass
 
 
-def collect(config: dict, limit: int, sort: str) -> dict:
+def fragment_folder_of(config: dict, mode: str = "sermon") -> str:
+    """설교 조각 폴더(output) 또는 자료 조각 폴더(materials) — 두 조각 묶음은 따로 대조한다."""
+    if mode == "material":
+        return str((config.get("materials") or {}).get("fragment_folder") or "")
+    return str(config["output"]["fragment_folder"])
+
+
+def collect(config: dict, limit: int, sort: str, mode: str = "sermon") -> dict:
     vault = Path(config["vault"]["path"]).expanduser()
-    folder = vault / ensure_relative_folder(config["output"]["fragment_folder"])
+    folder = vault / ensure_relative_folder(fragment_folder_of(config, mode))
     if not folder.exists():
         return {"folder": str(folder), "exists": False, "count": 0, "truncated": False, "titles": []}
 
@@ -108,8 +115,9 @@ def load_drafts(match_file: str | None, inline: list[str]) -> list[str]:
     return list(dict.fromkeys(drafts))
 
 
-def match(config: dict, drafts: list[str], top: int, threshold: float, extra: str | None) -> dict:
-    base = collect(config, limit=1_000_000, sort="name")
+def match(config: dict, drafts: list[str], top: int, threshold: float, extra: str | None,
+          mode: str = "sermon") -> dict:
+    base = collect(config, limit=1_000_000, sort="name", mode=mode)
     corpus = list(base["titles"])
     extra_count = 0
     if extra:
@@ -147,6 +155,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--top", type=int, default=5, help="초안당 후보 수 (매치 모드)")
     parser.add_argument("--threshold", type=float, default=0.55, help="후보 최소 유사도 (매치 모드)")
     parser.add_argument("--extra", help="이번 배치 청크 JSON(파일/폴더)의 제목도 대조에 포함")
+    parser.add_argument("--mode", choices=["sermon", "material"], default="sermon",
+                        help="sermon = 설교 조각 폴더, material = 자료 조각 폴더(materials.fragment_folder)")
     args = parser.parse_args(argv[1:])
 
     config = load_config(args.config)
@@ -155,11 +165,11 @@ def main(argv: list[str]) -> int:
         if not drafts:
             print("no draft titles to match", file=sys.stderr)
             return 2
-        print(json.dumps(match(config, drafts, args.top, args.threshold, args.extra),
+        print(json.dumps(match(config, drafts, args.top, args.threshold, args.extra, args.mode),
                          ensure_ascii=False, indent=2))
         return 0
 
-    result = collect(config, args.limit, args.sort)
+    result = collect(config, args.limit, args.sort, args.mode)
     if result["truncated"]:
         result["note"] = (
             f"조각이 {result['count']}개라 {args.limit}개만 실었습니다. "

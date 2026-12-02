@@ -13,11 +13,25 @@ environment variable. With the variable unset the behaviour is unchanged.
 """
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import json
 import os
 import re
 from typing import Any
+
+
+def escapes_vault(folder: str) -> bool:
+    """볼트 밖을 가리킬 수 있는 폴더 값인가 — 맥·윈도우 두 규칙으로 모두 본다.
+
+    윈도우 파이썬은 `/foo`·`\\foo` 를 '절대경로가 아니다'로 판정하지만, 볼트 경로에 붙이면 `C:\\foo` 가 되어
+    볼트 밖에 쓰게 된다(2026-12-02 윈도우 실기에서 확인). 그래서 뿌리(/·\\)·드라이브(C:)·`..` 가 있으면 막는다.
+    """
+    text = str(folder or "")
+    for flavor in (PurePosixPath, PureWindowsPath):
+        p = flavor(text)
+        if p.anchor or ".." in p.parts:
+            return True
+    return False
 
 HOME_ENV_VAR = "PASTOR_SERMON_IMPORT_HOME"
 DEFAULT_HOME = "~/.pastor-sermon-import"
@@ -53,10 +67,24 @@ def default_config() -> dict[str, Any]:
     tests/pastor-sermon-import/ asserts they stay empty.
     """
     return {
-        "version": 2,
+        "version": 3,
         "vault": {"path": ""},
         "input": {"sermon_sources": [], "file_types": ["docx", "md", "txt", "pdf", "hwpx", "hwp"]},
         "output": {"main_sermon_folder": "", "fragment_folder": "", "log_folder": ".vault-sermon-import/logs"},
+        # 자료 정리(pastor-material-import) — 설교가 아닌 외부 자료(강의안·책·PDF·회의록 …).
+        # 볼트·분류는 위 설정을 함께 쓰고, 넣을 폴더와 형식만 따로 둔다. 폴더는 온보딩에서만 채운다.
+        "materials": {
+            "sources": [],
+            "file_types": ["hwp", "hwpx", "docx", "pdf", "md", "txt", "pptx", "xlsx", "csv",
+                           "odt", "epub", "html", "htm", "rtf", "doc"],
+            "main_folder": "",
+            "fragment_folder": "",
+            "main_note_pattern": "{title}.md",
+            # 자료 조각의 World — 비우면 조각 내용에 맞는 값을 허용 목록에서 고른다.
+            "fragment_world": "",
+            # 자료의 Route — 비우면 허용 목록에서 「입력」 성격 값을 권한다(새로 들여온 자료).
+            "route": "",
+        },
         # 설교 구분(주일대예배·수요기도회·새벽기도회 …). 값은 온보딩에서만 채운다 —
         # 목회 현장마다 예배 이름이 달라 기본값을 심으면 남의 볼트에서 곧바로 어긋난다.
         "sermon_kinds": {
@@ -93,8 +121,18 @@ def default_config() -> dict[str, Any]:
             "wrap_values_in_wikilink": False,
             "fragment_world": "",
             "preset": "",
+            # D축의 뜻 — 목사님·크리스천 분류표는 Doctrine(신학·신앙), 일반·학생·연구자 분류표는
+            # Discipline(주제·학습·연구). 분류표의 「D — Doctrine/Discipline」 줄에서 읽는다.
+            # 속성 이름(doctrine)과 허용 목록 키(doctrine_values)는 둘 다 그대로 쓴다.
+            "d_axis": "Doctrine",
+            "d_label": "",
+            # 조각 노트의 분류 — full: 조각마다 W·O·R·D·tags 를 모두 붙인다(메인 노트와 같은 틀).
+            # light: 옛 방식(조각용 World·D·tags 만).
+            "fragment_word": "full",
         },
         "bible": {
+            # 성경구절 링크 — D축이 Discipline 인 분류표면 온보딩에서 끈다(일반 문서의 오인식 방지).
+            "enabled": True,
             "link_style": "[[{normalized}]]",
             "range_policy": "expand_each_verse",
             "max_range_expand": 50,
@@ -180,9 +218,23 @@ def validate_sermon_kinds(kinds: Any) -> None:
         if unknown:
             raise ValueError(f"sermon_kinds.{key} refers to undeclared kinds: {', '.join(unknown)}")
     for kind, folder in (kinds.get("folder_by_kind") or {}).items():
-        p = Path(str(folder))
-        if p.is_absolute() or ".." in p.parts:
+        if escapes_vault(str(folder)):
             raise ValueError(f"sermon_kinds.folder_by_kind['{kind}'] must be a vault-relative folder: {folder}")
+
+
+def validate_materials(materials: Any) -> None:
+    """자료 정리 묶음 — 없으면 통과(옛 설정은 merge_defaults 가 채운다)."""
+    if materials is None:
+        return
+    if not isinstance(materials, dict):
+        raise ValueError("materials must be an object")
+    for key in ("sources", "file_types"):
+        if not isinstance(materials.get(key, []), list):
+            raise ValueError(f"materials.{key} must be a list")
+    for key in ("main_folder", "fragment_folder"):
+        folder = str(materials.get(key) or "")
+        if folder and escapes_vault(folder):
+            raise ValueError(f"materials.{key} must be a vault-relative folder: {folder}")
 
 
 def validate_config(config: dict[str, Any]) -> None:
@@ -215,6 +267,11 @@ def validate_config(config: dict[str, Any]) -> None:
 
     if not isinstance(config["classification"].get("require_value_prefix", {}), dict):
         raise ValueError("classification.require_value_prefix must be an object")
+    if config["classification"].get("d_axis", "Doctrine") not in {"Doctrine", "Discipline"}:
+        raise ValueError("classification.d_axis must be 'Doctrine' or 'Discipline'")
+    if config["classification"].get("fragment_word", "full") not in {"full", "light"}:
+        raise ValueError("classification.fragment_word must be 'full' or 'light'")
+    validate_materials(config.get("materials"))
     if config["classification"].get("use_word"):
         for key in ("world_values", "outcome_values", "route_values", "doctrine_values"):
             if not isinstance(config["classification"].get(key), list):

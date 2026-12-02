@@ -143,6 +143,11 @@ Doctrine {D}개`. 못 읽은 축이 있으면 그 축의 값이 노트에서 어
 `--generic` 으로 읽는다. 자세한 계약은 `python3 scripts/parse_word_source.py --explain`.
 **목사님 노트는 고치지 않는다.**
 
+**D축 확인** — 출력의 `d_axis` 로 분류표의 D가 무엇인지 알 수 있다(WORD 생성기가 대시보드·템플릿에 적어 둔다).
+`분류표의 D축을 「Doctrine — 신학 분류」로 읽었습니다` 처럼 한 줄로 확인받아 `classification.d_axis`·`d_label` 에 넣는다.
+`Discipline`(주제·학습·연구)이면 설교가 아닌 자료는 「자료 정리」(`pastor-material-import`)를 안내하고,
+설교 정리를 계속하면 `bible.enabled: false` 로 둔다. 빈 값이면 `d_axis.ask` 로 한 번 여쭙는다.
+
 **(2) 강의 표준 프리셋을 쓴다** — 가장 빠릅니다 (`data/word_preset.a4p.json`)
 
 - World(지식 영역) 대분류 9개 · 소분류 69개
@@ -163,7 +168,9 @@ Outcome `🏷️ 설교`, Route `📝완료`, Doctrine 3~6개다. 나머지는 �
 이어서 아래를 확인한다.
 
 - 조각 노트에 공통으로 붙일 World 값 → `classification.fragment_world`
-  (프리셋 기본값은 `📩 206 설교 조각 & 영감`. 조각에는 Outcome·Route를 붙이지 않는 것이 표준)
+  (프리셋 기본값은 `📩 206 설교 조각 & 영감`)
+- 조각 노트도 메인 노트와 같은 틀(W·O·R·D·tags)로 → `classification.fragment_word: "full"`(기본값).
+  조각의 O·R 은 메인 노트 값을 물려받는다. 옛 방식(조각에 World·D·tags 만)을 원하시면 `"light"`.
 - Route를 값 하나만 쓰는 방식(`route: "[[📝완료]]"`) → `classification.route_scalar: true`
 - 분류값을 `[[ ]]` 링크로 넣기 (권장) → `classification.wrap_values_in_wikilink: true`
 - 설교 한 편에 World를 하나만 붙이도록 검사 (권장) → `classification.single_world: true`
@@ -202,7 +209,8 @@ Outcome `🏷️ 설교`, Route `📝완료`, Doctrine 3~6개다. 나머지는 �
 
 ## 마지막 출력
 
-설정 미리보기를 JSON 형태로 보여주고 다음 질문을 한다.
+설정 미리보기를 JSON 형태로 보여주고 다음 질문을 한다. 미리보기는 **화면에 보이게** 한다 — 답변 글에 그대로 쓰거나,
+선택 창으로 물을 때는 미리보기 칸에 넣는다(스크립트 출력은 화면에서 접혀 보이지 않으므로 그것만으로 보여 드린 셈 치지 않는다).
 
 ```text
 이 설정으로 저장할까요? 저장하려면 "OK 저장"이라고 답해 주세요.

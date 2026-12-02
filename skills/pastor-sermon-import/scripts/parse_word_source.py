@@ -155,6 +155,35 @@ def parse(text: str, prefixes: dict[str, str], doctrine_heading: str | None = No
 SERMON_WORDS = ("설교", "말씀", "주일", "예배", "기도회", "강해", "sermon", "목양", "사역")
 FRAGMENT_WORDS = ("조각", "영감", "메모", "묵상")
 DONE_WORDS = ("완료", "완성", "마침", "종료", "done")
+INPUT_WORDS = ("입력", "수집", "인박스", "inbox", "input")
+
+# WORD 생성기가 만드는 두 파일에 D축 이름이 들어 있다.
+#   대시보드: "## ✝️ D — Doctrine (신학 분류)" / "## 🧭 D — Discipline (주제 분류)"
+#   템플릿  : "//  W: World · O: Outcome · R: Route · D: Discipline"  ·  "D(Discipline)"
+D_HEADING = re.compile(r"^#{1,3}\s*\S*\s*D\s*[—–-]\s*(Doctrine|Discipline)\b\s*(?:\(([^)]{1,20})\))?",
+                       re.MULTILINE | re.IGNORECASE)
+D_INLINE = re.compile(r"\bD\s*(?::|\()\s*(Doctrine|Discipline)\b", re.IGNORECASE)
+D_LABEL_DEFAULT = {"Doctrine": "신학 분류", "Discipline": "주제 분류"}
+
+
+def detect_d_axis(text: str) -> dict:
+    """분류표가 D 를 Doctrine(신학·신앙)으로 쓰는지 Discipline(주제·학습·연구)으로 쓰는지 읽는다.
+
+    목회자·크리스천 분류표는 Doctrine, 일반·학생·연구자 분류표는 Discipline 이다(WORD 생성기 갈래).
+    못 찾으면 d_axis 가 빈 문자열 — 온보딩이 한 번 여쭙는다.
+    """
+    text = nfc(text)
+    m = D_HEADING.search(text)
+    if m:
+        word = m.group(1).capitalize()
+        label = (m.group(2) or "").strip() or D_LABEL_DEFAULT[word]
+        return {"d_axis": word, "d_label": label, "evidence": m.group(0).strip()[:80]}
+    m = D_INLINE.search(text)
+    if m:
+        word = m.group(1).capitalize()
+        return {"d_axis": word, "d_label": D_LABEL_DEFAULT[word], "evidence": m.group(0).strip()[:80]}
+    return {"d_axis": "", "d_label": "", "evidence": "",
+            "ask": "분류표의 D축은 신학(Doctrine)인가요, 주제·학습(Discipline)인가요?"}
 
 
 def has_word(value: str, words: tuple[str, ...]) -> bool:
@@ -238,6 +267,28 @@ def sermon_subset(parsed: dict) -> dict:
     return subset
 
 
+def material_subset(parsed: dict) -> dict:
+    """자료 정리에 쓰는 값 — 자료는 무엇이든 될 수 있어 World·Outcome·D 는 좁히지 않는다.
+
+    Route 만 「입력」 성격 값을 권한다 — 밖에서 새로 들여온 자료이기 때문이다.
+    """
+    axes = parsed.get("axes", {})
+    world_values = list((axes.get("world", {}) or {}).get("values") or [])
+    route_values = list((axes.get("route", {}) or {}).get("values") or [])
+    route_hits = [v for v in route_values if has_word(v, INPUT_WORDS)]
+    asks: list[str] = []
+    if route_hits:
+        asks.append(f"밖에서 들여온 자료라 진행 단계는 '{route_hits[0]}' 로 넣겠습니다. 괜찮으신가요?")
+    elif route_values:
+        asks.append(f"자료의 진행 단계(Route)는 어느 값을 쓸까요? ({' · '.join(route_values[:6])})")
+    return {
+        "world": {"count": len(world_values),
+                  "note": "자료 조각의 World 는 조각 내용에 맞는 값을 전체 목록에서 하나 고릅니다."},
+        "route": {"values": route_values, "recommended": route_hits[0] if route_hits else "", "scalar": True},
+        "ask": asks,
+    }
+
+
 EXPLAIN = """스킬이 분류 노트에서 찾는 모양
 
     World 소분류   [[📩 201 청소년부 설교]]     (접두어 "📩 ")
@@ -263,6 +314,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--generic", action="store_true", help="접두어 없이 헤딩·목록만 수집")
     parser.add_argument("--sermon-only", action="store_true",
                         help="설교 임포트에 쓰이는 부분집합(설교 World·Outcome·Route 추천)을 함께 계산")
+    parser.add_argument("--material", action="store_true",
+                        help="자료 정리에 쓰이는 추천(Route 「입력」)을 함께 계산")
     parser.add_argument("--explain", action="store_true", help="파싱 계약을 출력")
     args = parser.parse_args(argv[1:])
 
@@ -296,6 +349,19 @@ def main(argv: list[str]) -> int:
             result["sermon_subset"] = {"ask": ["묶음이 어느 축인지 먼저 확인해야 설교용 값을 고를 수 있습니다."]}
         else:
             result["sermon_subset"] = sermon_subset(result)
+    if args.material and result.get("mode") != "generic":
+        result["material_subset"] = material_subset(result)
+    # D축(Doctrine/Discipline) — 같은 폴더의 WORD 템플릿·대시보드 어느 쪽에 적혀 있어도 읽는다.
+    d_info = detect_d_axis(text)
+    if not d_info["d_axis"]:
+        for sibling in sorted(path.parent.glob("*.md"))[:40]:
+            if sibling == path or "WORD" not in sibling.name.upper():
+                continue
+            found = detect_d_axis(sibling.read_text(encoding="utf-8", errors="ignore"))
+            if found["d_axis"]:
+                d_info = {**found, "evidence_note": sibling.name}
+                break
+    result["d_axis"] = d_info
     result["source_note"] = path.name
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

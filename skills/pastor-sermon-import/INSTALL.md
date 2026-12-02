@@ -9,7 +9,7 @@
 Claude Code를 열고 그대로 입력해 주세요.
 
 ```text
-/plugin marketplace add ai4pastor/pastor-skills-dist
+/plugin marketplace add https://github.com/ai4pastor/pastor-skills-dist
 ```
 
 ```text
@@ -26,11 +26,11 @@ Claude Code를 열고 그대로 입력해 주세요.
 
 | 형식 | 준비물 |
 |---|---|
+| `.hwp` · `.hwpx` (한글) | 없음 — 스킬에 들어 있습니다(표·배포용 문서 포함) |
+| `.docx` (워드) · `.rtf` · `.odt` | 없음 |
 | `.txt` · `.md` | 없음 |
-| `.hwpx` (한글 표준 문서) | 없음 |
-| `.docx` (워드) | pandoc 또는 python-docx — **스킬이 설치해 드립니다** |
-| `.pdf` | pdftotext 또는 pypdf — **스킬이 설치해 드립니다** |
-| `.hwp` (한글) | pyhwp — **스킬이 설치해 드립니다** |
+| `.pdf` | 작은 도구(약 8MB) — **처음 한 번 스킬이 여쭤보고 설치해 드립니다** |
+| 스캔한 PDF · 사진 | 글자 인식 도구(맥 약 20MB) — **필요할 때 여쭤보고 설치합니다** |
 
 필요한 도구가 없으면 스킬이 먼저 여쭤보고, 승인하시면 **스킬 전용 폴더에만** 설치합니다
 (`~/.pastor-sermon-import/tools/pylibs`). 시스템 파이썬은 건드리지 않고 관리자 권한도

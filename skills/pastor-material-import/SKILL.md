@@ -1,0 +1,173 @@
+---
+name: pastor-material-import
+description: 설교가 아닌 외부 자료(강의안·책·논문·기사·회의록·발표 자료 — 한글 .hwp/.hwpx · 워드 · PDF · 파워포인트 · 엑셀 · CSV · EPUB · HTML · RTF 등)를 Obsidian에 정리한다. 원문을 그대로 보존한 자료 노트 1개 + 다시 쓸 조각 노트 N개를 만들고, 조각마다 WORD 분류(W·O·R·D)와 태그를 붙인다. 목회자(D = Doctrine)와 일반 수강생(D = Discipline) 모두 자기 WORD 분류표를 그대로 쓴다. 견본 한 편을 먼저 보여 틀을 승인받고, 쓰기 전 자동 검토에서 걸린 조각은 다시 승인받는다. 트리거 — "/pastor-material-import", "자료 정리해줘", "이 파일 옵시디언에 넣어줘", "PDF 정리해줘", "외부 자료 가져와줘", "강의안 정리해줘", "책 정리해줘".
+---
+
+# pastor-material-import
+
+밖에서 가져온 자료를 Obsidian에 **같은 틀**로 정리한다 — 자료 노트(원문 보존 + 조각 링크) 1개와 조각 노트 N개.
+설교 원고는 「설교 정리」(`pastor-sermon-basic`)가 맡는다. 두 스킬은 같은 설정 파일을 함께 쓴다.
+
+**호칭**: 분류표의 D축이 Doctrine(목회자·크리스천)이면 「목사님」, Discipline(일반·학생·연구자)이면 이름 없이 높임말.
+
+## 핵심 원칙 (절대 위반 금지)
+
+1. 원본 파일은 절대 수정·이동·삭제하지 않는다. 기존 Obsidian 노트는 절대 덮어쓰지 않는다.
+2. 실제 쓰기 전 항상 미리보기를 보여주고, 명시적 승인 전에는 vault에 파일을 만들지 않는다.
+3. 분류값은 config 허용 목록 안에서만 고른다(그 사람의 WORD 분류표). 목록에 없는 값은 만들지 않는다.
+4. tags는 한 단어 한국어, 띄어쓰기 금지. frontmatter는 YAML 표준 파서로 다루지 않는다.
+5. 저장 경로는 `scripts/paths.py` 출력을 쓴다. 변환은 스크립트가 한다 — 파일을 모델이 해석하지 않는다(토큰 절약).
+6. **견본 한 편 → 틀 승인 → 나머지.** 자동 검토의 「고칠 것」은 목록을 보여 드리고 다시 승인받는다.
+7. **보이는 글은 모두 한국어로, 보여 드릴 것은 화면에 보이게.** 도구 사이의 짧은 진행 설명까지 한국어로 쓴다.
+   설정·견본·검토 미리보기는 답변 글이나 선택 창의 미리보기 칸에 넣는다 — 스크립트 출력은 화면에서 접혀 보이지 않으므로
+   그것만으로 「보여 드렸다」고 치지 않는다. 파일 이름·성경 약어·숫자는 스크립트 출력에서 글자 그대로 옮긴다.
+
+## 명령: `/pastor-material-import [파일 또는 폴더]`
+
+```bash
+python3 scripts/paths.py --ensure
+```
+
+출력의 `config`·`fragments_dir`·`word_dir`를 `{config}`·`{fragments_dir}`·`{word_dir}`로 쓴다. 이전 실행의 청크 파일이
+남아 있으면 새 정리 전에 비운다(끊긴 정리를 이어서 하는 경우면 그대로 둔다).
+설정이 없거나 `materials.main_folder`·`fragment_folder`가 비어 있으면 **A. 첫 설정**, 아니면 **B. 정리**.
+
+## A. 첫 설정 (한 번만)
+
+`prompts/onboarding.md`를 그대로 따른다 — 설교 정리 설정이 있으면 3문항(자료 위치·자료 노트 폴더·자료 조각 폴더)
++ 진행 단계 확인, 없으면 볼트·분류표(D축 판별)까지. 저장 뒤 자료 한 편으로 B-3(견본)까지 보여 드린다.
+
+## B. 자료 정리
+
+### B-1. 준비 확인
+
+```bash
+python3 scripts/config_loader.py "{config}"
+python3 scripts/scan_inputs.py "{입력 경로}" --config "{config}" --mode material
+```
+
+한글·워드·파워포인트·엑셀·CSV·ODT·EPUB·HTML·RTF는 **설치 없이** 읽는다(옛 워드 .doc 은 맥만 — 윈도우는 .docx로 저장 안내).
+PDF는 처음 한 번 도구(약 8MB), 사진·스캔 문서는 글자 인식 도구가 필요하다 — `ask_install` 문구로 여쭙고 승인 뒤
+`python3 scripts/ensure_tools.py --install pdf`(또는 `ocr`). `skipped`·`manual_only`는 이유와 함께 보고한다.
+
+### B-2. 추출 (스크립트)
+
+```bash
+python3 scripts/extract_text.py "{파일 경로}" --brief
+```
+
+`--brief`는 길이·앞부분만 돌려준다(본문 전체를 미리 읽지 않는다). `warnings`는 그대로 전한다.
+- **긴 자료**(`long: true`, 2만 자 넘음)는 분석 전에 선택지로 여쭙는다:
+  「원문만 넣기 — 조각 없이 원문과 분류만(토큰 아주 적음)」 / 「골라서 분석 — 장 목록에서 고른 장만 조각으로」 / 「전체 분석 — 장마다 차례로(오래 걸림)」.
+  장 목록은 `python3 scripts/extract_text.py "{파일}" --outline`, 한 장의 본문은 `--part N`.
+  「원문만 넣기」면 조각 목록을 빈 배열(`[]`)로 저장하고, 분류는 `--brief`의 앞부분과 제목으로 정한다.
+- 짧은 자료는 `python3 scripts/extract_text.py "{파일}"`로 본문 전체를 받아 분석한다.
+
+### B-3. 견본 한 편 — 「이 틀로 할까요?」
+
+여러 편이면 **첫 편만** 끝까지 분석해 모양을 먼저 보여 드린다(한 편이면 이것이 곧 마지막 승인이다).
+
+1. 첫 편을 B-4 ②~④대로 분석해 `chunk-01.json` 두 개(조각·분류)에 저장한다.
+2. ```bash
+   python3 scripts/build_notes.py "{첫 편 경로}" --mode material --config "{config}" \
+     --fragments "{fragments_dir}" --word "{word_dir}" --show-form --review
+   ```
+3. `form_preview`(자료 노트 + 조각 2개의 실제 모양)와 `review` 결과를 보여 드리고 선택지로 여쭙는다:
+   「이 틀로 나머지 진행」 / 「조각을 고치고 싶다」 / 「분류·태그를 고치고 싶다」.
+   고칠 점은 **나만의 규칙**(`custom_rules`)에 그 말씀대로 적고 견본을 다시 만든다(스킬 파일은 고치지 않는다).
+
+### B-4. 나머지 분석 (5편씩 묶어서)
+
+남은 자료를 5편 안팎으로 묶어 묶음마다 ①~④(chunk-02, 03, …). 질문 없이 `10/50편 정리 중…` 한 줄만 알린다.
+
+**① 추출** — B-2 캐시를 쓴다.
+
+**② 분석 (한 편에 한 번)** — 본문을 **한 번만** 읽고 함께 만든다:
+- `prompts/split_material.md` 규칙 그대로 조각 분해(💡 사례 판별 · 「본 자료 적용:」 짝 · 조각마다 World 1개)
+- 분류를 쓰면 `prompts/word_classify.md` 규칙 그대로 자료 전체 분류(D축 뜻은 `classification.d_axis`, Route 는 「입력」 성격)
+- `custom_rules_exists: true`면 그 파일을 먼저 읽고 덧입힌다.
+
+**③ 제목 대조** — `python3 scripts/list_fragments.py --mode material --config "{config}" --match-file "{초안 JSON}" --extra "{fragments_dir}"`
+→ 의미가 같은 기존 제목이 있으면 **그 제목을 글자 그대로** 쓴다.
+
+**④ 저장** — `{fragments_dir}/chunk-NN.json`:
+
+```json
+{
+  "{입력 파일명}": [
+    {
+      "title": "명제형 조각 제목",
+      "kind": "argument|exposition|application|illustration|quote|doctrine",
+      "bullets": ["본문 근거가 있는 개조식 글머리"],
+      "world": ["허용 목록 값 1개 — 조각 내용에 맞게"],
+      "doctrine": ["허용 목록 값 0~3개"],
+      "tags": ["한단어태그 3~8개"]
+    }
+  ]
+}
+```
+
+O·R 은 넣지 않는다 — 스크립트가 자료 노트 값으로 채운다. 분류를 쓰면 `{word_dir}/chunk-NN.json`:
+
+```json
+{ "{입력 파일명}": { "world": ["1개"], "outcome": ["1개"], "route": ["1개"], "doctrine": ["3~6개 또는 빈 배열"], "tags": ["3~8개"] } }
+```
+
+### B-5. 미리보기 + 자동 검토
+
+```bash
+python3 scripts/build_notes.py "{입력 경로}" --mode material --config "{config}" \
+  --fragments "{fragments_dir}" --word "{word_dir}" --resume --review
+```
+
+- 보여 드릴 것: 만들어질 파일 수, 충돌, 건너뜀, 재개로 건너뜀, 경고.
+- **`review`** — `lines`와 `items[].issues`(조각별 고칠 것·살펴볼 것)를 표로 보여 드리고 선택지로 여쭙는다:
+  「걸린 조각만 고쳐 다시 검토(추천)」 / 「이대로 진행」 / 「직접 말하기」.
+  고칠 때는 **걸린 조각만** 청크 JSON 에서 고치고 B-5를 다시 돌린다(자료 전체를 다시 분석하지 않는다).
+- 충돌이 있으면 그 자료는 만들지 않는다는 사실을 알리고 **충돌만 건너뛰고 나머지를 진행할지** 여쭙는다.
+
+### B-6. 승인 후 쓰기
+
+```bash
+python3 scripts/build_notes.py "{입력 경로}" --mode material --config "{config}" \
+  --fragments "{fragments_dir}" --word "{word_dir}" --resume --write --approve WRITE
+```
+
+「고칠 것」이 남아 있으면 `blocked_review`로 멈춘다 — 목록을 보고 「이대로 진행」을 고르셨을 때만 `--accept-review`.
+충돌 건너뛰기를 승인받았다면 `--skip-conflicts`. 출력의 `manifest` 경로를 기억한다.
+
+### B-7. 검증 (필수)
+
+```bash
+python3 scripts/verify_output.py "{manifest 경로}" --config "{config}"
+```
+
+`blocked`면 **보고 전에 반드시 고친다**(깨진 링크 → 실제 조각 파일명, 허용 목록 밖·빠진 분류 축 → 허용 값) 뒤 다시 돌려 `ok` 확인.
+
+### B-8. 보고
+
+```text
+정리 완료: {N}편
+자료 노트: {경로}
+조각: 신규 {A}개(💡 사례 {E}개) · 건너뜀 {B}개
+자동 검토: {pass / 고친 것 X건 · 그대로 둔 것 Y건}
+분류: {요약 — D축 이름 포함}
+읽지 못한 파일 · 경고: {있으면 이유와 함께}
+로그: {manifest 경로}
+
+📚 한눈에 보기 — 설교 데스크 플러그인 → 설정의 폴더에 「{자료 노트 폴더}」와 「{자료 조각 폴더}」를 추가하면
+                 설교·자료 조각을 함께 찾을 수 있다(분류·태그로 검색)
+```
+
+## 제공 스크립트
+
+- `scripts/paths.py` — 설정·작업파일 경로 · `scripts/config_loader.py` — 설정 로드·검증
+- `scripts/find_sources.py` · `suggest_folders.py`(`material_folders`) · `find_word_template.py` — 볼트·자료·폴더·분류 정본 찾기
+- `scripts/parse_word_source.py` — 분류 노트 → 허용 목록 (`--material` Route 「입력」 추천 · `d_axis` Doctrine/Discipline 판별)
+- `scripts/ensure_tools.py` — 변환 도구 점검·격리 설치 (`--install pdf|ocr`) · `scripts/scan_inputs.py --mode material`
+- `scripts/extract_text.py` — 자료 → 글자 (`--brief` 앞부분만 · `--outline` 장 목록 · `--part N` 한 장). 한글 = 스킬에 포함된 syhwp,
+  워드·파워포인트·엑셀 등 = `doc_readers.py`, PDF = pypdfium2, 사진·스캔 = `ocr_engine.py`. 품질 검사·캐시
+- `scripts/extract_meta.py` · `extract_bible_refs.py` — 제목·날짜(파일 이름)·성경구절(켜진 설정에서만)
+- `scripts/list_fragments.py` — 기존 조각 제목 대조 · `scripts/build_notes.py --mode material` — 미리보기·견본·검토·쓰기
+- `scripts/review_plan.py` — 쓰기 전 자동 검토 · `scripts/verify_output.py` — 결과 검증
+- `scripts/vendor/` — 스킬 안에 함께 넣은 순수 파이썬 라이브러리(syhwp·olefile·striprtf, 라이선스 포함)

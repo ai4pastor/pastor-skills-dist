@@ -19,7 +19,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from config_loader import load_config  # noqa: E402
-from ensure_tools import FORMATS, check as check_tools  # noqa: E402
+from ensure_tools import FORMATS, IMAGE_KEYS, check as check_tools  # noqa: E402
 from extract_text import SUPPORTED  # noqa: E402
 from note_utils import sidecar_reason  # noqa: E402
 
@@ -40,14 +40,15 @@ SKIP_LABELS = {
 }
 
 
-def declared_types(config: dict | None) -> set[str]:
-    raw = ((config or {}).get("input", {}) or {}).get("file_types") or []
+def declared_types(config: dict | None, section: str = "input") -> set[str]:
+    """설정에 적힌 가져올 형식. section = input(설교) 또는 materials(자료)."""
+    raw = ((config or {}).get(section, {}) or {}).get("file_types") or []
     return {f".{str(t).lower().lstrip('.')}" for t in raw}
 
 
-def scan(path: Path, config: dict | None = None) -> dict[str, object]:
+def scan(path: Path, config: dict | None = None, section: str = "input") -> dict[str, object]:
     candidates = [path] if path.is_file() else [p for p in path.rglob("*") if p.is_file()]
-    declared = declared_types(config)
+    declared = declared_types(config, section)
 
     files: list[dict[str, object]] = []
     skipped: list[dict[str, object]] = []
@@ -64,7 +65,7 @@ def scan(path: Path, config: dict | None = None) -> dict[str, object]:
         if suffix not in SUPPORTED:
             skipped.append({"path": str(p), "name": p.name, "reason": "unsupported_type",
                             "note": f"{suffix or '확장자 없음'} 은 아직 읽지 못합니다. "
-                                    ".docx / .hwp / .hwpx / .pdf / .txt / .md 중 하나로 저장해 주세요"})
+                                    ".hwp / .hwpx / .docx / .pdf / .txt 중 하나로 저장해 주세요"})
             continue
 
         by_suffix[suffix] = by_suffix.get(suffix, 0) + 1
@@ -92,10 +93,12 @@ def scan(path: Path, config: dict | None = None) -> dict[str, object]:
         labels = " · ".join(f"{suffix}({count}편)" for suffix, count in undeclared.items())
         result["undeclared_found"] = {suffix.lstrip("."): count for suffix, count in undeclared.items()}
         result["ask_undeclared"] = (f"설정에는 없지만 {labels} 파일이 있습니다. 이 형식도 함께 "
-                                    "가져올까요? (설정의 input.file_types 에 추가합니다)")
+                                    f"가져올까요? (설정의 {section}.file_types 에 추가합니다)")
 
     # 실제로 발견된 형식만 도구를 점검한다 — 없는 형식 때문에 설치를 권하지 않는다.
-    keys = sorted({s.lstrip(".") for s in by_suffix} & set(FORMATS))
+    # 사진 형식은 글자 인식(ocr) 도구 하나로 본다.
+    found = {("ocr" if s.lstrip(".") in IMAGE_KEYS else s.lstrip(".")) for s in by_suffix}
+    keys = sorted(found & set(FORMATS))
     if keys:
         tools = check_tools(keys)
         info: dict[str, object] = {"formats": tools["formats"], "needs_install": tools["needs_install"],
@@ -103,17 +106,21 @@ def scan(path: Path, config: dict | None = None) -> dict[str, object]:
         if tools["needs_install"]:
             info["install_cmd"] = tools.get("install_cmd", "")
             result["ask_install"] = tools.get("ask", "")
+        if tools.get("manual_only"):
+            result["manual_only"] = tools["manual_only"]
         result["tools"] = info
 
     if not files:
-        result["note"] = "읽을 수 있는 설교 파일을 찾지 못했습니다. 건너뛴 목록(skipped)의 이유를 확인해 주세요."
+        result["note"] = "읽을 수 있는 파일을 찾지 못했습니다. 건너뛴 목록(skipped)의 이유를 확인해 주세요."
     return result
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="설교 원본 스캔")
+    parser = argparse.ArgumentParser(description="설교 원본·자료 스캔")
     parser.add_argument("input")
-    parser.add_argument("--config", help="config.json 경로 (input.file_types 범위 판정용)")
+    parser.add_argument("--config", help="config.json 경로 (file_types 범위 판정용)")
+    parser.add_argument("--mode", choices=["sermon", "material"], default="sermon",
+                        help="sermon = input.file_types, material = materials.file_types 로 범위 판정")
     args = parser.parse_args(argv[1:])
 
     path = Path(args.input).expanduser()
@@ -121,7 +128,8 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"error": f"경로를 찾을 수 없습니다: {path}"}, ensure_ascii=False))
         return 1
     config = load_config(args.config) if args.config else None
-    print(json.dumps(scan(path, config), ensure_ascii=False, indent=2))
+    section = "materials" if args.mode == "material" else "input"
+    print(json.dumps(scan(path, config, section), ensure_ascii=False, indent=2))
     return 0
 
 

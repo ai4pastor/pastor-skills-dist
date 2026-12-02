@@ -25,7 +25,7 @@ from typing import Any, Iterable
 
 from config_loader import load_config
 from extract_text import SUPPORTED, extract as extract_text, extract_cached
-from extract_meta import extract_meta
+from extract_meta import bible_enabled, extract_meta, material_meta
 from note_utils import (
     check_title_style,
     collapse_separators,
@@ -43,8 +43,18 @@ try:
 except (AttributeError, ValueError):
     pass
 
-def collect_inputs(input_path: Path, config: dict[str, Any] | None = None) -> list[Path]:
-    """Collect sermon files, honouring input.file_types.
+# 메인 노트에서 원고를 그대로 보존하는 영역의 제목 — 검증기가 이 줄로 메인 노트를 알아본다.
+SERMON_MARKER = "# 원본 설교문"
+MATERIAL_MARKER = "# 원문"
+MODES = ("sermon", "material")
+
+
+def backlink_label(mode: str) -> str:
+    return "원본 자료" if mode == "material" else "원본 설교"
+
+
+def collect_inputs(input_path: Path, config: dict[str, Any] | None = None, section: str = "input") -> list[Path]:
+    """Collect source files, honouring <section>.file_types (input = 설교, materials = 자료).
 
     A file named explicitly is always processed; the filter only applies when
     walking a folder.
@@ -52,7 +62,7 @@ def collect_inputs(input_path: Path, config: dict[str, Any] | None = None) -> li
     if input_path.is_file():
         return [input_path]
     allowed = set(SUPPORTED)
-    declared = {f".{str(t).lower().lstrip('.')}" for t in ((config or {}).get("input", {}).get("file_types") or [])}
+    declared = {f".{str(t).lower().lstrip('.')}" for t in ((config or {}).get(section, {}).get("file_types") or [])}
     if declared:
         allowed &= declared
     return sorted(
@@ -239,10 +249,64 @@ def sanitize_llm_fragments(raw: Any, config: dict[str, Any], warnings: list[str]
             "bullets": bullets,
         }
         if cls.get("use_word"):
-            fragment["doctrine"] = validate_allowed(item.get("doctrine", []), allowed_doctrine, warnings, f"조각 '{title}' doctrine", allow_unknown)
-        fragment["tags"] = validate_tags(item.get("tags", []), warnings, f"조각 '{title}'")
+            fragment["doctrine"] = validate_allowed(as_list(item.get("doctrine")), allowed_doctrine, warnings, f"조각 '{title}' doctrine", allow_unknown)
+            # 조각마다 World·Outcome 을 따로 줄 수 있다(자료 조각은 내용에 맞는 World 를 고른다).
+            # 비우면 fragment_word() 가 조각용 기본값·메인 노트 값으로 채운다.
+            if item.get("world"):
+                fragment["world"] = validate_allowed(as_list(item.get("world")), cls.get("world_values", []), warnings, f"조각 '{title}' world")
+            if item.get("outcome"):
+                fragment["outcome"] = validate_allowed(as_list(item.get("outcome")), cls.get("outcome_values", []), warnings, f"조각 '{title}' outcome")
+        fragment["tags"] = validate_tags(as_list(item.get("tags")), warnings, f"조각 '{title}'")
         fragments.append(fragment)
     return fragments
+
+
+def as_list(value: Any) -> list[Any]:
+    """LLM 이 한 값만 줄 때 문자열로 주는 일이 있다 — 목록으로 맞춘다."""
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+
+def fragment_word(fragment: dict[str, Any], word: dict[str, list[str]] | None, config: dict[str, Any],
+                  mode: str = "sermon") -> dict[str, list[str]]:
+    """조각 하나의 WORD 를 메인 노트와 같은 틀(W·O·R·D·tags)로 완성한다.
+
+    W  설교 조각 = 조각용 값(classification.fragment_world) / 자료 조각 = materials.fragment_world,
+       없으면 조각이 고른 값, 그것도 없으면 메인 노트 값 — 늘 하나
+    O  조각이 고른 값, 없으면 메인 노트 값을 물려받는다
+    R  메인 노트 값을 물려받는다(설교 = 완료 성격, 자료 = 입력 성격)
+    D  조각 내용 기준 0~3개(허용 목록 안) · tags 3~8개
+    """
+    cls = config["classification"]
+    word = word or {}
+    if mode == "material":
+        fixed_world = str((config.get("materials") or {}).get("fragment_world") or "").strip()
+    else:
+        fixed_world = str(cls.get("fragment_world") or "").strip()
+    world = [fixed_world] if fixed_world else (list(fragment.get("world") or []) or list(word.get("world") or []))
+    outcome = list(fragment.get("outcome") or []) or list(word.get("outcome") or [])
+    return {
+        "world": world[:1],
+        "outcome": outcome[:1],
+        "route": list(word.get("route") or [])[:1],
+        "doctrine": list(fragment.get("doctrine") or [])[:3],
+        "tags": list(fragment.get("tags") or []),
+    }
+
+
+VERSE_LINK = re.compile(r"\[\[([가-힣]{1,4}\d{1,3}_\d{1,3})\]\]")
+
+
+def fragment_bible_links(bullets: Iterable[Any]) -> list[str]:
+    """조각 글머리 속 성경구절 링크 — 조각 속성에도 같은 줄로 남겨 성경구절 플러그인·검색에 잡히게."""
+    seen: dict[str, None] = {}
+    for bullet in bullets:
+        for m in VERSE_LINK.finditer(str(bullet)):
+            seen.setdefault(f"[[{m.group(1)}]]", None)
+    return list(seen)
 
 
 def sanitize_word(raw: Any, config: dict[str, Any], warnings: list[str], sermon_kind: str = "") -> dict[str, list[str]]:
@@ -289,7 +353,8 @@ def apply_pattern(pattern: str, values: dict[str, str]) -> str:
     return sanitize_title(collapse_separators(name.removesuffix(".md"))) + ".md"
 
 
-def render_main_note(meta: dict[str, Any], text: str, fragments: list[dict[str, Any]], word: dict[str, list[str]] | None, config: dict[str, Any]) -> str:
+def render_main_note(meta: dict[str, Any], text: str, fragments: list[dict[str, Any]], word: dict[str, list[str]] | None,
+                     config: dict[str, Any], mode: str = "sermon") -> str:
     now = datetime.now().isoformat(timespec="minutes")
     ok_bible_links = list(dict.fromkeys(r["link"] for r in meta["bible_refs"] if r.get("status") == "ok"))
     bible_key = config["bible"].get("frontmatter_key", "성경구절")
@@ -308,20 +373,24 @@ def render_main_note(meta: dict[str, Any], text: str, fragments: list[dict[str, 
         fields["tags"] = word["tags"]
     kinds = config.get("sermon_kinds") or {}
     kind_key = str(kinds.get("frontmatter_key") or "").strip()
-    if kind_key and meta.get("sermon_kind"):
+    if kind_key and meta.get("sermon_kind") and mode == "sermon":
         # 구분을 속성으로 남기면 폴더를 나누지 않아도 검색·Dataview 로 갈라 볼 수 있다.
         fields[kind_key] = meta["sermon_kind"]
-    fields[bible_key] = ok_bible_links
+    if bible_enabled(config):
+        fields[bible_key] = ok_bible_links
     # Provenance fields come after the classification block so the fields the
     # pastor's guideline orders (created → … → 성경구절) stay in that order.
     # 원본 경로는 노트에 남기지 않는다 — 사용자명이 든 절대경로가 볼트에 박히고,
-    # 같은 설교의 추적은 manifest 의 sermon_id 가 담당한다 (2026-08-13 제품 결정).
-    fields.update({
-        "sermon_id": meta["sermon_id"],
-        "title": meta["title"],
-        "date": meta.get("date", ""),
-        "main_passage": meta.get("main_passage", ""),
-    })
+    # 같은 원고의 추적은 manifest 의 sermon_id 가 담당한다 (2026-08-13 제품 결정).
+    if mode == "material":
+        fields.update({"title": meta["title"], "date": meta.get("date", "")})
+    else:
+        fields.update({
+            "sermon_id": meta["sermon_id"],
+            "title": meta["title"],
+            "date": meta.get("date", ""),
+            "main_passage": meta.get("main_passage", ""),
+        })
     body = [format_frontmatter(fields), f"# {meta['title']}", ""]
     for fragment in fragments:
         body.append(f"## [[{fragment['basename']}]]")
@@ -332,28 +401,42 @@ def render_main_note(meta: dict[str, Any], text: str, fragments: list[dict[str, 
         body.append("## 확인 필요한 성경구절")
         body.extend(f"- {r.get('raw')} — {r.get('note', r.get('status'))}" for r in ambiguous)
         body.append("")
-    body.extend(["---", "", "# 원본 설교문", "", text.rstrip(), ""])
+    marker = MATERIAL_MARKER if mode == "material" else SERMON_MARKER
+    body.extend(["---", "", marker, "", text.rstrip(), ""])
     return "\n".join(body)
 
 
-def render_fragment_note(fragment: dict[str, Any], main_basename: str, config: dict[str, Any]) -> str:
+def render_fragment_note(fragment: dict[str, Any], main_basename: str, config: dict[str, Any],
+                         mode: str = "sermon", word: dict[str, list[str]] | None = None) -> str:
+    """조각 노트. fragment_word = full 이면 메인 노트와 같은 틀(W·O·R·D·tags·성경구절)."""
     now = datetime.now().isoformat(timespec="minutes")
     cls = config["classification"]
     wrap = bool(cls.get("wrap_values_in_wikilink"))
     fields: dict[str, object] = {"created": now, "modified": now}
-    if cls.get("use_word"):
-        # Fragments carry a world value so they show up under the pastor's
-        # taxonomy, but no outcome/route — those describe a finished sermon.
+    if cls.get("use_word") and cls.get("fragment_word", "full") == "full":
+        fw = fragment_word(fragment, word, config, mode)
+        fields["world"] = decorate_values(fw["world"], wrap)
+        fields["outcome"] = decorate_values(fw["outcome"], wrap)
+        route_values = decorate_values(fw["route"], wrap)
+        fields["route"] = (route_values[0] if route_values else "") if cls.get("route_scalar") else route_values
+        fields["doctrine"] = decorate_values(fw["doctrine"], wrap)
+        fields["tags"] = fw["tags"]
+    elif cls.get("use_word"):
+        # 옛 방식(light): 조각용 World·D·tags 만.
         fragment_world = str(cls.get("fragment_world") or "").strip()
         if fragment_world:
             fields["world"] = decorate_values([fragment_world], wrap)
         if fragment.get("doctrine"):
             fields["doctrine"] = decorate_values(fragment["doctrine"], wrap)
-    if fragment.get("tags"):
+        if fragment.get("tags"):
+            fields["tags"] = fragment["tags"]
+    elif fragment.get("tags"):
         fields["tags"] = fragment["tags"]
+    if bible_enabled(config) and cls.get("fragment_word", "full") == "full":
+        fields[config["bible"].get("frontmatter_key", "성경구절")] = fragment_bible_links(fragment.get("bullets", []))
     content = [format_frontmatter(fields)]
     content.extend(f"- {bullet}" for bullet in fragment.get("bullets", []))
-    content.extend(["", f"원본 설교: [[{main_basename}]]", ""])
+    content.extend(["", f"{backlink_label(mode)}: [[{main_basename}]]", ""])
     return "\n".join(content)
 
 
@@ -361,7 +444,7 @@ def bullet_key(text: Any) -> str:
     return compare_key(re.sub(r"\s+", " ", str(text)).strip())
 
 
-def plan_merge(path: Path, new_bullets: list[str], main_basename: str) -> dict[str, Any]:
+def plan_merge(path: Path, new_bullets: list[str], main_basename: str, mode: str = "sermon") -> dict[str, Any]:
     """Plan an append-only merge into an existing fragment note.
 
     The pastor's frontmatter is reused byte-for-byte — including `modified` — so
@@ -384,7 +467,7 @@ def plan_merge(path: Path, new_bullets: list[str], main_basename: str) -> dict[s
         seen.add(key)
         added.append(str(bullet).strip())
 
-    backlink = f"원본 설교: [[{main_basename}]]"
+    backlink = f"{backlink_label(mode)}: [[{main_basename}]]"
     return {
         "frontmatter": frontmatter,
         "existing": existing,
@@ -392,6 +475,7 @@ def plan_merge(path: Path, new_bullets: list[str], main_basename: str) -> dict[s
         "added": added,
         "duplicate": duplicate,
         "backlink_present": backlink in text,
+        "backlink": backlink,
     }
 
 
@@ -409,7 +493,7 @@ def render_merged_fragment(merge: dict[str, Any], main_basename: str) -> str:
     parts.extend(f"- {bullet}" for bullet in merge["added"])
 
     trailer = merge["trailer"].strip("\n")
-    backlink = f"원본 설교: [[{main_basename}]]"
+    backlink = merge.get("backlink") or f"원본 설교: [[{main_basename}]]"
     if not merge["backlink_present"]:
         trailer = f"{trailer}\n{backlink}" if trailer else backlink
     if trailer:
@@ -450,12 +534,20 @@ def load_prior_imports(log_folder: Path) -> tuple[set[str], set[str]]:
 
 
 def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str, Any] | None = None, llm_word: dict[str, Any] | None = None,
-               resume: bool = False, use_cache: bool = True) -> dict[str, Any]:
+               resume: bool = False, use_cache: bool = True, mode: str = "sermon") -> dict[str, Any]:
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
     vault = Path(config["vault"]["path"]).expanduser()
     if not vault.exists():
         raise FileNotFoundError(f"vault not found: {vault}")
-    # 구분별 폴더는 파일마다 달라질 수 있어 아래 루프에서 정한다.
-    fragment_folder = vault / ensure_relative_folder(config["output"]["fragment_folder"])
+    materials = config.get("materials") or {}
+    if mode == "material":
+        if not str(materials.get("main_folder") or "").strip() or not str(materials.get("fragment_folder") or "").strip():
+            raise ValueError("자료 정리 폴더(materials.main_folder · fragment_folder)가 설정에 없습니다 — 첫 설정을 먼저 해 주세요")
+        fragment_folder = vault / ensure_relative_folder(materials["fragment_folder"])
+    else:
+        # 구분별 폴더는 파일마다 달라질 수 있어 아래 루프에서 정한다.
+        fragment_folder = vault / ensure_relative_folder(config["output"]["fragment_folder"])
     log_folder = vault / ensure_relative_folder(config["output"]["log_folder"])
     # collision_policy 는 메인 노트 전용, fragment_collision_policy 는 조각 전용.
     collision_policy = config["naming"].get("collision_policy", "ask")
@@ -463,7 +555,10 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
     if fragment_policy == "merge" and "{title}" not in config["naming"].get("fragment_note_pattern", ""):
         # 파일명이 제목과 같지 않으면 같은 조각을 다시 찾을 수 없어 병합이 성립하지 않는다.
         fragment_policy = "skip"
-    files = collect_inputs(input_path, config)
+    files = collect_inputs(input_path, config, "materials" if mode == "material" else "input")
+    main_pattern = (str(materials.get("main_note_pattern") or "{title}.md") if mode == "material"
+                    else config["naming"]["main_note_pattern"])
+    fixed_material_route = str(materials.get("route") or "").strip() if mode == "material" else ""
     llm_fragments = llm_fragments or {}
     llm_word = llm_word or {}
     used_fragment_names: set[str] = set()
@@ -484,15 +579,15 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
             warnings: list[str] = []
             extracted = extract_cached(source) if use_cache else extract_text(source)
             text = str(extracted["text"])
-            meta = extract_meta(source, text, config)
+            meta = material_meta(source, text, config) if mode == "material" else extract_meta(source, text, config)
             if resume and str(meta.get("sermon_id") or "") in prior_ids:
-                # 파일이 옮겨지거나 이름이 바뀌어도 같은 설교(sermon_id)면 잡는다.
+                # 파일이 옮겨지거나 이름이 바뀌어도 같은 원고(sermon_id)면 잡는다.
                 resumed.append({"source": str(source), "match": "sermon_id",
                                 "sermon_id": str(meta["sermon_id"])})
                 continue
             warnings.extend(str(w) for w in (extracted.get("warnings") or []))
             sermon_kind = str(meta.get("sermon_kind") or "")
-            main_name = apply_pattern(config["naming"]["main_note_pattern"], {
+            main_name = apply_pattern(main_pattern, {
                 "date": meta.get("date", ""),
                 "yymmdd": meta.get("yymmdd", ""),
                 "title": meta["title"],
@@ -502,9 +597,12 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
                 "kind": sermon_kind,
             })
             main_name = unique_name(main_name.removesuffix(".md"), used_main_names)
-            main_path = main_folder_for(vault, config, sermon_kind) / main_name
-            if config.get("sermon_kinds", {}).get("enabled") and not sermon_kind:
-                warnings.append(f"설교 구분을 알 수 없습니다 — 기본 폴더에 넣습니다: {source.name}")
+            if mode == "material":
+                main_path = vault / ensure_relative_folder(materials["main_folder"]) / main_name
+            else:
+                main_path = main_folder_for(vault, config, sermon_kind) / main_name
+                if config.get("sermon_kinds", {}).get("enabled") and not sermon_kind:
+                    warnings.append(f"설교 구분을 알 수 없습니다 — 기본 폴더에 넣습니다: {source.name}")
 
             raw_fragments = lookup_injection(llm_fragments, source)
             if raw_fragments is not None:
@@ -523,6 +621,12 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
                     word = sanitize_word(raw_word, config, warnings, sermon_kind)
                 else:
                     warnings.append("WORD 제안 없음 — 분류 frontmatter를 비워 둠")
+                if fixed_material_route:
+                    # 자료는 설정에서 정한 「입력」 성격 값으로 — 목사님이 온보딩에서 확인한 값이다.
+                    word = word or {"world": [], "outcome": [], "route": [], "doctrine": [], "tags": []}
+                    word["route"] = validate_allowed([fixed_material_route],
+                                                     config["classification"].get("route_values", []),
+                                                     warnings, "route(자료 기본값)")
 
             main_basename = main_name.removesuffix(".md")
             main_action = "create"
@@ -551,10 +655,10 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
                 exists = frag_path.exists()
                 action = "create"
                 merge_info = None
-                content = render_fragment_note(fragment, main_basename, config)
+                content = render_fragment_note(fragment, main_basename, config, mode, word)
                 if exists:
                     if fragment_policy == "merge":
-                        merge_info = plan_merge(frag_path, fragment.get("bullets", []), main_basename)
+                        merge_info = plan_merge(frag_path, fragment.get("bullets", []), main_basename, mode)
                         if merge_info["added"] or not merge_info["backlink_present"]:
                             action = "merge"
                             content = render_merged_fragment(merge_info, main_basename)
@@ -568,6 +672,7 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
 
                 entry: dict[str, Any] = {
                     "title": fragment["title"],
+                    "kind": fragment.get("kind", "argument"),
                     "path": str(frag_path),
                     "basename": basename,
                     "exists": exists,
@@ -575,6 +680,9 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
                     "content": content,
                     "bullets": fragment.get("bullets", []),
                 }
+                if config["classification"].get("use_word"):
+                    # 자동 검토(review_plan.py)가 조각마다 W·O·R·D·tags 를 본다.
+                    entry["word"] = fragment_word(fragment, word, config, mode)
                 if merge_info is not None:
                     entry["merge"] = {
                         "added": merge_info["added"],
@@ -595,20 +703,22 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
                 "fragment_mode": fragment_mode,
                 "word": word,
                 "sermon_kind": sermon_kind,
+                "chars": len(text),
                 "main": {
                     "path": str(main_path),
                     "basename": main_basename,
                     "exists": main_path.exists(),
                     "action": main_action,
                     "sermon_kind": sermon_kind,
-                    "content": render_main_note(meta, text, fragment_outputs, word, config),
+                    "content": render_main_note(meta, text, fragment_outputs, word, config, mode),
                 },
                 "fragments": fragment_outputs,
                 "warnings": warnings,
             })
         except Exception as exc:
             failures.append({"source": str(source), "error": str(exc), "type": type(exc).__name__})
-    return {"created": datetime.now().isoformat(timespec="minutes"), "mode": "dry-run", "vault": str(vault), "log_folder": str(log_folder), "items": items, "failures": failures, "resumed": resumed}
+    return {"created": datetime.now().isoformat(timespec="minutes"), "mode": "dry-run", "kind": mode,
+            "vault": str(vault), "log_folder": str(log_folder), "items": items, "failures": failures, "resumed": resumed}
 
 
 def summarize_plan(plan: dict[str, Any]) -> dict[str, Any]:
@@ -763,14 +873,58 @@ def write_plan(plan: dict[str, Any], config: dict[str, Any], skip_conflicts: boo
         "sources": sources_log,
         "summary": summary,
     }
-    manifest_path = log_folder / f"import-manifest-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
+    manifest_path = new_manifest_path(log_folder, datetime.now().strftime('%Y%m%d-%H%M%S'))
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest_path
 
 
+def new_manifest_path(log_folder: Path, stamp: str) -> Path:
+    """이번 쓰기의 기록 파일 — 같은 초에 또 쓰면 `-2`·`-3` 을 붙여 앞 기록을 덮지 않는다.
+
+    자료를 하나씩 차례로 쓰면 1초 안에 여러 번 쓴다. 이어서 정리(--resume)가 이 기록들로
+    이미 정리한 원고를 가리므로, 덮이면 정리한 원고가 「안 한 것」으로 보인다(2026-12-02 써 보기).
+    """
+    path = log_folder / f"import-manifest-{stamp}.json"
+    serial = 2
+    while path.exists():
+        path = log_folder / f"import-manifest-{stamp}-{serial}.json"
+        serial += 1
+    return path
+
+
+def form_preview(plan: dict[str, Any], fragments: int = 2, original_chars: int = 400) -> dict[str, Any]:
+    """「한 틀」 확인용 — 첫 원고의 메인 노트와 조각 몇 개를 실제로 만들어질 모양 그대로.
+
+    원문 보존 영역은 앞부분만 보인다(토큰 절약) — 그 아래는 원고 그대로라 볼 것이 없다.
+    """
+    marker = MATERIAL_MARKER if plan.get("kind") == "material" else SERMON_MARKER
+    for item in plan.get("items") or []:
+        main = str(item["main"]["content"])
+        head, sep, tail = main.partition(marker)
+        if sep and len(tail) > original_chars:
+            tail = tail[:original_chars].rstrip() + "\n… (원문은 그대로 이어집니다)\n"
+        frags = item.get("fragments") or []
+        return {
+            "source": Path(str(item["source"])).name,
+            "main_path": item["main"]["path"],
+            "main": head + sep + tail,
+            "fragments": [{"path": f["path"], "content": f["content"]} for f in frags[:fragments]],
+            "more_fragments": max(0, len(frags) - fragments),
+        }
+    return {}
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("input", help="sermon file or folder")
+    parser.add_argument("input", help="sermon/material file or folder")
+    parser.add_argument("--mode", choices=list(MODES), default="sermon",
+                        help="sermon = 설교 정리, material = 자료 정리(materials.* 폴더·형식)")
+    parser.add_argument("--show-form", action="store_true",
+                        help="첫 원고의 메인 노트·조각 2개를 실제 모양 그대로 함께 낸다(한 틀 확인)")
+    parser.add_argument("--review", action="store_true",
+                        help="쓰기 전 자동 검토(조각 품질·조각마다 WORD 완비)를 함께 낸다")
+    parser.add_argument("--accept-review", action="store_true",
+                        help="검토의 '고칠 것'이 남아 있어도 쓴다 — 목사님이 목록을 보고 그대로 진행하라고 하셨을 때만")
     parser.add_argument("--config", help="config JSON path")
     parser.add_argument("--fragments", help="LLM 조각 분해 결과 JSON — 파일 또는 청크 JSON 폴더 (source 경로/파일명 → 조각 목록)")
     parser.add_argument("--word", help="LLM WORD 분류 제안 JSON — 파일 또는 청크 JSON 폴더 (source 경로/파일명 → 분류 객체)")
@@ -786,22 +940,41 @@ def main(argv: list[str]) -> int:
     notes: list[str] = []
     llm_fragments = load_injection(args.fragments, notes)
     llm_word = load_injection(args.word, notes)
-    plan = build_plan(Path(args.input).expanduser(), config, llm_fragments, llm_word,
-                      resume=args.resume, use_cache=not args.no_cache)
+    try:
+        plan = build_plan(Path(args.input).expanduser(), config, llm_fragments, llm_word,
+                          resume=args.resume, use_cache=not args.no_cache, mode=args.mode)
+    except (ValueError, FileNotFoundError) as exc:
+        # 설정이 덜 됐을 때(자료 폴더 없음·볼트 없음) — 파이썬 오류 대신 읽을 수 있는 안내로.
+        print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+        return 1
     plan["notes"] = notes
     summary = summarize_plan(plan)
+    from review_plan import review
     if args.write:
         if args.approve != "WRITE":
             print(json.dumps({"status": "blocked", "reason": "--write requires --approve WRITE", "summary": summary}, ensure_ascii=False, indent=2))
             return 2
+        checked = review(plan, config)
+        if checked["errors"] and not args.accept_review:
+            # 「다시 승인」 고리 — 고칠 것이 남은 채로는 쓰지 않는다.
+            print(json.dumps({"status": "blocked_review", "reason": "자동 검토에서 고칠 것이 남았습니다",
+                              "review": checked, "summary": summary}, ensure_ascii=False, indent=2))
+            return 3
         try:
             manifest = write_plan(plan, config, skip_conflicts=args.skip_conflicts)
         except FileExistsError as exc:
             print(json.dumps({"status": "blocked", "reason": str(exc), "summary": summary}, ensure_ascii=False, indent=2))
             return 1
-        print(json.dumps({"status": "written", "manifest": str(manifest), "summary": summary}, ensure_ascii=False, indent=2))
+        print(json.dumps({"status": "written", "manifest": str(manifest), "summary": summary,
+                          "review": {k: checked[k] for k in ("status", "errors", "warnings")}},
+                         ensure_ascii=False, indent=2))
         return 0
-    print(json.dumps(plan if args.full else {"status": "dry-run", "summary": summary}, ensure_ascii=False, indent=2))
+    out: dict[str, Any] = plan if args.full else {"status": "dry-run", "summary": summary}
+    if args.show_form:
+        out["form_preview"] = form_preview(plan)
+    if args.review:
+        out["review"] = review(plan, config)
+    print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
 
 

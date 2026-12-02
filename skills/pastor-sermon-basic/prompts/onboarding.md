@@ -257,6 +257,18 @@ python3 scripts/parse_word_source.py "{볼트}/{후보 경로}" --sermon-only
 설교는 이미 설교하신 완성 원고이므로 `완료` 성격 값을 기본으로 권한다.
 못 읽은 축이 있으면 `--explain` 으로 찾는 모양을 안내한다. **그 노트는 수정하지 않는다.**
 
+**D축 확인 (한 줄)** — 출력의 `d_axis` 를 그대로 알려 드리고 확인만 받는다:
+
+```text
+분류표의 D축을 「{d_axis.d_axis} — {d_axis.d_label}」로 읽었습니다.
+```
+
+- `Doctrine`(신학 분류) — 목회자 분류표. 그대로 진행한다.
+- `Discipline`(주제·학습·연구 분류) — 일반·학생·연구자 분류표다. 설교 원고가 아니라 일반 자료를 정리하시려는 것이면
+  「자료 정리」(`pastor-material-import`)를 안내한다. 설교 정리를 계속하면 `bible.enabled: false` 로 둔다
+  (일반 문서에서 숫자를 성경구절로 잘못 읽는 일을 막는다 — 바꾸고 싶으시면 말씀하시면 된다).
+- 빈 값이면 `d_axis.ask` 문구로 한 번 여쭙는다.
+
 ### 2번 — 강의 표준 분류표
 
 `data/word_preset.a4p.json` 을 읽어 허용 목록에 넣는다.
@@ -280,8 +292,13 @@ python3 scripts/parse_word_source.py "{볼트}/{후보 경로}" --sermon-only
 "route_scalar": true,
 "single_world": true,
 "wrap_values_in_wikilink": true,
-"fragment_world": "{조각용 World 값}"
+"fragment_world": "{조각용 World 값}",
+"d_axis": "{Doctrine 또는 Discipline}",
+"d_label": "{신학 분류 등 — 분류표에 적힌 이름}",
+"fragment_word": "full"
 ```
+
+`fragment_word: "full"` — 조각 노트도 메인 노트와 같은 틀(W·O·R·D·tags)로 만든다(기본값, 묻지 않는다).
 
 `fragment_world` 는 프리셋의 `axes.world.fragment_recommended`, 또는 목사님 분류표의
 `sermon_subset.world.fragment_candidate` 를 제안한다. 없으면 비워 둔다.
@@ -289,6 +306,9 @@ python3 scripts/parse_word_source.py "{볼트}/{후보 경로}" --sermon-only
 ---
 
 ## 질문 7. 이렇게 설정할까요?
+
+아래 미리보기는 **화면에 보이게** 한다 — 답변 글에 그대로 쓰거나, 선택 창으로 물을 때는 미리보기 칸에 넣는다.
+설정 파일을 만드는 스크립트의 출력은 화면에서 접혀 보이지 않으므로, 그것만 보여 주고 「위 미리보기대로 저장할까요?」라고 묻지 않는다.
 
 ```text
 이렇게 설정하겠습니다.
@@ -306,7 +326,18 @@ python3 scripts/parse_word_source.py "{볼트}/{후보 경로}" --sermon-only
 저장할까요? 저장하려면 "OK 저장"이라고 답해 주세요.
 ```
 
+**묻지 않고 정하는 값** (config 에 그대로 넣는다):
+
+| 항목 | 값 | 이유 |
+|---|---|---|
+| 조각 파일명 | `{title}.md` | 파일명이 제목과 같아야 나중에 같은 조각을 다시 찾는다 |
+| 성경구절 링크 | `[[요3_16]]` | 강의 공통 표준 · 성경구절 플러그인 구절 노트 이름과 같다 |
+| 같은 이름 메인 노트 | `ask` (멈추고 물어봄) | 덮어쓰기 사고를 막는다 |
+| 같은 이름 조각 | `skip` (기존 조각 유지, 링크만 연결) | 기존 노트를 건드리지 않는 가장 보수적인 선택 |
+| 조각 분류 | `fragment_word: "full"` | 조각도 메인 노트와 같은 틀(W·O·R·D·tags) |
+| 로그 | `.vault-sermon-import/logs` | 볼트 안, 눈에 띄지 않는 위치 |
+
 저장 후:
 
 1. `python3 scripts/config_loader.py "{config}"` 로 유효성 확인
-2. 설교 **한 편**으로 dry-run 미리보기까지 보여주고, 실제 쓰기는 목사님 승인 뒤에
+2. 설교 **한 편**으로 견본(SKILL.md B-3 — 메인 노트·조각의 실제 모양 + 자동 검토)까지 보여주고, 실제 쓰기는 목사님 승인 뒤에

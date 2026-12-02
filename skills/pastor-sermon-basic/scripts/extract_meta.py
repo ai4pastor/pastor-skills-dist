@@ -188,11 +188,42 @@ def build_sermon_id(meta: dict[str, str], main_passage: str) -> str:
     return sanitize_title(f"{date_part}_{title_part}_{passage_part}")
 
 
+def bible_enabled(config: dict[str, Any]) -> bool:
+    return bool((config.get("bible") or {}).get("enabled", True))
+
+
+def material_meta(path: Path, text: str, config: dict[str, Any]) -> dict[str, Any]:
+    """자료(설교가 아닌 외부 문서)의 메타 — 설교 규칙(구분 표시·본문)은 쓰지 않는다.
+
+    제목은 파일 이름(앞의 날짜는 떼어 날짜로)에서, 없으면 본문 첫 줄에서 온다.
+    """
+    no_markers = {**config, "naming": {**config.get("naming", {}), "target_markers": [],
+                                       "target_from_folder": False}}
+    meta = parse_filename(path, no_markers)
+    title = meta["title"] if meta["title"] and meta["title"] != "untitled" else first_nonempty_line(text)
+    bible = extract_bible_refs(text, config) if bible_enabled(config) else []
+    date = meta.get("date", "")
+    return {
+        "source_path": str(path),
+        "source_name": path.name,
+        "date": date,
+        "yymmdd": compact_date(date),
+        "target": "",
+        "sermon_kind": "",
+        "title": title,
+        "main_passage": "",
+        # 이어서 정리(--resume)가 같은 자료를 알아보는 열쇠 — 설교의 sermon_id 와 같은 자리를 쓴다.
+        "sermon_id": sanitize_title(f"{compact_date(date)}_{title[:40]}_{path.suffix.lower().lstrip('.')}"),
+        "bible_refs": bible,
+        "extracted_at": datetime.now().isoformat(timespec="minutes"),
+    }
+
+
 def extract_meta(path: Path, text: str, config: dict[str, Any]) -> dict[str, Any]:
     meta = parse_filename(path, config)
     if not meta["title"] or meta["title"] == "untitled":
         meta["title"] = first_nonempty_line(text)
-    bible = extract_bible_refs(text, config)
+    bible = extract_bible_refs(text, config) if bible_enabled(config) else []
     ok_refs = [r for r in bible if r.get("status") == "ok"]
     main_passage = ok_refs[0]["normalized"] if ok_refs else ""
     sermon_id = build_sermon_id(meta, main_passage)

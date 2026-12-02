@@ -196,11 +196,13 @@ def unique_name(base: str, used: set[str], suffix: str = ".md") -> str:
 
 
 def ensure_relative_folder(folder: str) -> Path:
+    from config_loader import escapes_vault  # 같은 스킬 폴더의 설정 계약 — 맥·윈도우 두 규칙으로 본다
+
     p = Path(folder)
-    if p.is_absolute():
+    if escapes_vault(folder):
+        if ".." in str(folder):
+            raise ValueError(f"folder must not contain '..': {folder}")
         raise ValueError(f"vault-relative folder required, got absolute path: {folder}")
-    if ".." in p.parts:
-        raise ValueError(f"folder must not contain '..': {folder}")
     return p
 
 

@@ -30,7 +30,7 @@ import re
 import sys
 
 from config_loader import load_config
-from note_utils import FORBIDDEN_FILENAME_CHARS, compare_key, strip_vs, strip_wikilink
+from note_utils import FORBIDDEN_FILENAME_CHARS, compare_key, parse_bullets, strip_vs, strip_wikilink
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")  # 윈도우에서 파이프로 실행돼도 한글·기호를 출력 (cp949 함정)
@@ -40,6 +40,15 @@ except (AttributeError, ValueError):
 WIKILINK_RE = re.compile(r"^## \[\[(?P<name>[^\]]+)\]\]", re.MULTILINE)
 FRONTMATTER_RE = re.compile(r"\A---\n(?P<body>.*?)\n---(?:\n|\Z)", re.DOTALL)
 MAIN_NOTE_MARKER = "# 원본 설교문"
+# 설교 메인 노트는 「# 원본 설교문」, 자료 메인 노트는 「# 원문」 아래에 원고를 그대로 보존한다.
+MAIN_MARKER_RE = re.compile(r"^# (?:원본 설교문|원문)\s*$", re.MULTILINE)
+APPLY_PREFIXES = ("본 설교 적용:", "본 자료 적용:")
+
+
+def split_generated(text: str) -> tuple[str, bool]:
+    """(스크립트가 만든 앞부분, 메인 노트인가). 보존 영역 제목 앞까지만 검사한다."""
+    m = MAIN_MARKER_RE.search(text)
+    return (text[:m.start()], True) if m else (text, False)
 
 
 def bad_filename(path: Path) -> list[str]:
@@ -97,10 +106,32 @@ def allowlists_for(config: dict) -> dict[str, list[str]]:
         "doctrine": list(cls.get("doctrine_values", [])),
     }
     # 조각 world 는 config 에서 직접 지정하므로 world_values 에 없어도 허용값이다.
-    fragment_world = str(cls.get("fragment_world") or "").strip()
-    if fragment_world and lists["world"]:
-        lists["world"].append(fragment_world)
+    for fixed in (cls.get("fragment_world"), (config.get("materials") or {}).get("fragment_world")):
+        fixed = str(fixed or "").strip()
+        if fixed and lists["world"]:
+            lists["world"].append(fixed)
     return lists
+
+
+def check_fragment_form(path: Path, fields: dict[str, dict], text: str, config: dict, sink: list[str]) -> None:
+    """조각 노트가 메인 노트와 같은 틀인가 — 조각마다 W·O·R·tags, 💡 제목 ⇔ 「본 … 적용:」 짝."""
+    cls = config["classification"]
+    _, bullets, _ = parse_bullets(text)
+    last = bullets[-1].strip() if bullets else ""
+    # 조각 파일명 형식에 접두어가 붙은 옛 설정도 있다(`{sermon_id}_{index}_{title}`) — 이름 어디든 💡 를 본다.
+    is_illustration = "💡" in path.stem
+    if is_illustration and not last.startswith(APPLY_PREFIXES):
+        sink.append(f"💡 조각의 마지막 글머리가 「본 설교 적용:」(자료는 「본 자료 적용:」)이 아닙니다: {path}")
+    if not is_illustration and any(b.strip().startswith(APPLY_PREFIXES) for b in bullets):
+        sink.append(f"💡가 아닌 조각에 「본 … 적용:」 줄이 있습니다(적용은 → 로): {path}")
+    if not cls.get("use_word") or cls.get("fragment_word", "full") != "full":
+        return
+    needed = ["world", "outcome", "tags"] + (["route"] if cls.get("route_values") else [])
+    for key in needed:
+        if not fields.get(key, {}).get("values"):
+            sink.append(f"조각에 {key} 값이 없습니다(조각도 W·O·R·D·tags 를 모두 가져야 함): {path}")
+    if len(fields.get("world", {}).get("values", [])) > 1:
+        sink.append(f"조각의 world 가 {len(fields['world']['values'])}개입니다 (1개여야 함): {path}")
 
 
 def check_classification(path: Path, fields: dict[str, dict], config: dict, sink: list[str]) -> None:
@@ -182,9 +213,12 @@ def verify_manifest(manifest_path: Path, config_path: str | None = None) -> dict
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     config = load_config(config_path) if config_path else None
     vault = Path(config["vault"]["path"]).expanduser().resolve() if config else None
-    fragment_folder = None
+    fragment_folders: list[Path] = []
     if config:
-        fragment_folder = Path(config["vault"]["path"]).expanduser() / config["output"]["fragment_folder"]
+        base = Path(config["vault"]["path"]).expanduser()
+        for folder in (config["output"].get("fragment_folder"), (config.get("materials") or {}).get("fragment_folder")):
+            if str(folder or "").strip():
+                fragment_folders.append(base / str(folder))
 
     issues: list[str] = []
     warnings: list[str] = []
@@ -211,7 +245,7 @@ def verify_manifest(manifest_path: Path, config_path: str | None = None) -> dict
     for entry in present:
         if entry["kind"] is None:
             text = entry["path"].read_text(encoding="utf-8", errors="ignore")
-            entry["kind"] = "main" if MAIN_NOTE_MARKER in text else "fragment"
+            entry["kind"] = "main" if split_generated(text)[1] else "fragment"
 
     main_files = [e["path"] for e in present if e["kind"] == "main"]
     fragment_stems = {e["path"].stem for e in present if e["kind"] == "fragment"}
@@ -219,16 +253,16 @@ def verify_manifest(manifest_path: Path, config_path: str | None = None) -> dict
 
     for main in main_files:
         text = main.read_text(encoding="utf-8")
-        # "# 원본 설교문" 이후는 목사님 원고를 그대로 보존한 영역이다. 원고에
+        # "# 원본 설교문"(자료는 "# 원문") 이후는 원고를 그대로 보존한 영역이다. 원고에
         # 원래 있던 [[링크]]는 import가 만든 것이 아니므로 검사하지 않는다 —
         # 여기서 이슈를 내면 모델이 원본 본문을 "고치려" 들게 된다 (원본 보존 위반).
-        generated = text.split(MAIN_NOTE_MARKER, 1)[0]
+        generated = split_generated(text)[0]
         for match in WIKILINK_RE.finditer(generated):
             name = match.group("name")
             if name in fragment_stems or name in all_stems:
                 continue
-            sibling = (fragment_folder / f"{name}.md") if fragment_folder else (main.parent.parent / f"{name}.md")
-            if not sibling.exists():
+            candidates = [folder / f"{name}.md" for folder in fragment_folders] or [main.parent.parent / f"{name}.md"]
+            if not any(c.exists() for c in candidates):
                 issues.append(f"fragment wikilink does not resolve: {main} -> [[{name}]]")
 
     if config:
@@ -237,7 +271,8 @@ def verify_manifest(manifest_path: Path, config_path: str | None = None) -> dict
             issues.append("invalid config link_style")
 
         for entry in present:
-            fields = parse_frontmatter(entry["path"].read_text(encoding="utf-8", errors="ignore"))
+            note_text = entry["path"].read_text(encoding="utf-8", errors="ignore")
+            fields = parse_frontmatter(note_text)
             # 병합된 조각의 frontmatter 는 목사님이 예전에 쓴 것이다 — 경고로만 남긴다.
             sink = warnings if entry["action"] == "merge" else issues
             prefix = "(기존 노트) " if entry["action"] == "merge" else ""
@@ -247,6 +282,8 @@ def verify_manifest(manifest_path: Path, config_path: str | None = None) -> dict
             check_tags(entry["path"], fields, local)
             check_sermon_kind(entry["path"], fields, config, entry["kind"] == "main",
                               str(entry.get("sermon_kind") or ""), local)
+            if entry["kind"] == "fragment" and entry["action"] == "create":
+                check_fragment_form(entry["path"], fields, note_text, config, local)
             sink.extend(prefix + msg for msg in local)
 
         note_folder = str(config["bible"].get("note_folder") or "").strip()

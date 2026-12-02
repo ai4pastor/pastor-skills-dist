@@ -28,10 +28,15 @@ try:
 except (AttributeError, ValueError):
     pass
 
-DOC_SUFFIXES = {".docx", ".doc", ".hwp", ".hwpx", ".pdf", ".txt", ".md", ".rtf", ".odt", ".pages"}
-READABLE_SUFFIXES = {".docx", ".hwp", ".hwpx", ".pdf", ".txt", ".md"}
+DOC_SUFFIXES = {".docx", ".doc", ".hwp", ".hwpx", ".pdf", ".txt", ".md", ".rtf", ".odt", ".pages",
+                ".pptx", ".xlsx", ".csv", ".epub"}
+READABLE_SUFFIXES = {".docx", ".hwp", ".hwpx", ".pdf", ".txt", ".md", ".rtf", ".odt", ".pptx", ".xlsx", ".csv",
+                     ".epub"}
 SERMON_WORDS = ("설교", "말씀", "주일", "예배", "기도회", "새벽", "수요", "금요", "강해",
                 "sermon", "preach", "성경공부", "심방", "집회")
+# 자료 정리(--materials) — 설교가 아닌 외부 자료가 있을 만한 폴더
+MATERIAL_WORDS = ("자료", "강의", "수업", "세미나", "독서", "책", "논문", "보고서", "회의", "문서", "참고", "스터디",
+                  "lecture", "reading", "report", "paper", "document", "study", "class")
 SKIP_NAMES = {"node_modules", "__pycache__", "Library", "Applications", "Movies", "Music",
               "Pictures", "Public", "site-packages", "venv", ".venv", "AppData", "Program Files"}
 # 이 이름들은 Library 아래라도 훑는다 (클라우드 동기화 위치)
@@ -191,31 +196,31 @@ def inspect_folder(folder: Path) -> dict | None:
             "latest_modified": time.strftime("%Y-%m-%d", time.localtime(latest)) if latest else ""}
 
 
-def score_folder(folder: Path, info: dict) -> tuple[int, list[str]]:
+def score_folder(folder: Path, info: dict, words: tuple[str, ...] = SERMON_WORDS) -> tuple[int, list[str]]:
     why: list[str] = []
     score = 0
     text = str(folder).lower()
     leaf = folder.name.lower()
-    for word in SERMON_WORDS:
+    for word in words:
         if word in leaf:
             score += 6
             why.append(f"폴더 이름에 '{word}'")
             break
     else:
-        for word in SERMON_WORDS:
+        for word in words:
             if word in text:
                 score += 3
                 why.append(f"상위 폴더 경로에 '{word}'")
                 break
-    hits = sum(1 for name in info["samples"] if any(word in name.lower() for word in SERMON_WORDS))
+    hits = sum(1 for name in info["samples"] if any(word in name.lower() for word in words))
     if hits:
         score += 2 * hits
-        why.append(f"파일 이름에 설교 관련 단어 {hits}개")
+        why.append(f"파일 이름에 관련 단어 {hits}개")
     score += min(info["documents"], 20) // 4
     return score, why
 
 
-def find_sermon_folders(roots: list[Path], limit: int) -> dict[str, object]:
+def find_sermon_folders(roots: list[Path], limit: int, words: tuple[str, ...] = SERMON_WORDS) -> dict[str, object]:
     budget = Budget()
     candidates: list[dict] = []
     seen: set[Path] = set()
@@ -233,7 +238,7 @@ def find_sermon_folders(roots: list[Path], limit: int) -> dict[str, object]:
             info = inspect_folder(folder)
             if not info:
                 continue
-            score, why = score_folder(folder, info)
+            score, why = score_folder(folder, info, words)
             # 설교 신호가 없고 문서도 적으면 후보에서 뺀다 — 목록이 길어지면 못 고른다.
             if score < 4 and info["documents"] < 5:
                 continue
@@ -254,7 +259,8 @@ def find_sermon_folders(roots: list[Path], limit: int) -> dict[str, object]:
         result["note_truncated"] = ("탐색 예산을 넘겨 일부만 훑었습니다. 원고가 있는 폴더를 아시면 "
                                    "--root 로 그 폴더만 지정해 주세요.")
     if not candidates:
-        result["note"] = ("설교 원고 폴더를 찾지 못했습니다. 목사님께 폴더를 여쭤보시고, 클라우드라면 "
+        what = "자료" if words is MATERIAL_WORDS else "설교 원고"
+        result["note"] = (f"{what} 폴더를 찾지 못했습니다. 폴더를 여쭤보시고, 클라우드라면 "
                           "먼저 컴퓨터에 동기화(또는 내려받기)되어 있어야 읽을 수 있다고 알려 주세요.")
     return result
 
@@ -294,12 +300,16 @@ def find_vaults(roots: list[Path], limit: int) -> dict[str, object]:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="설교 원고 폴더·옵시디언 볼트 탐색")
     parser.add_argument("--vaults", action="store_true", help="옵시디언 볼트를 찾는다")
+    parser.add_argument("--materials", action="store_true", help="설교가 아닌 자료 폴더 후보를 찾는다(자료 정리)")
     parser.add_argument("--root", action="append", default=[], help="이 폴더만 훑는다 (여러 번 지정 가능)")
     parser.add_argument("--limit", type=int, default=10)
     args = parser.parse_args(argv[1:])
 
     roots = search_roots(args.root or None)
-    result = find_vaults(roots, args.limit) if args.vaults else find_sermon_folders(roots, args.limit)
+    if args.vaults:
+        result = find_vaults(roots, args.limit)
+    else:
+        result = find_sermon_folders(roots, args.limit, MATERIAL_WORDS if args.materials else SERMON_WORDS)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

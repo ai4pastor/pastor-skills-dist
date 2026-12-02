@@ -1,0 +1,94 @@
+# Onboarding Prompt (자료 정리)
+
+목표: **자료를 어디서 가져와, 볼트 어디에 넣을지**만 여쭤 설정을 완성한다. 분류표·볼트는 이미 있으면 그대로 쓴다.
+
+## 진행 원칙
+
+- 한 번에 한 질문만. 답을 받으면 그 자리에서 확인하고 다음으로 넘어간다.
+- **빈칸을 타이핑하게 두지 않는다.** 컴퓨터와 볼트를 먼저 훑어 후보를 번호로 제시한다(선택지로 여쭙기).
+- 원고·노트·분류표는 **읽기만** 한다. 설정 파일을 쓰기 전 미리보기를 보여 주고 승인을 받는다.
+- 호칭: 분류표의 D축이 Doctrine(목회자·크리스천)이면 「목사님」, Discipline(일반·학생·연구자)이면 이름 없이 높임말(필요하면 「선생님」).
+
+## 먼저 — 이미 있는 설정 확인
+
+```bash
+python3 scripts/paths.py --ensure
+python3 scripts/config_loader.py "{config}"      # config_exists 가 true 일 때
+```
+
+- 설정이 있고 `vault.path`·분류(`classification.use_word`)가 채워져 있으면 → **질문 1~3만** 하고 확인으로 간다(설교 정리 설정을 함께 쓴다).
+- 설정이 없으면 → 질문 0(볼트)·질문 4(분류표)까지 함께 한다.
+
+---
+
+## 질문 0. (설정이 없을 때) 옵시디언 볼트가 어디에 있나요?
+
+```bash
+python3 scripts/find_sources.py --vaults
+```
+
+후보를 번호로 제시한다. 못 찾으면 「옵시디언에서 볼트 이름 오른쪽 클릭 → Reveal in Finder(윈도우: 탐색기에서 보기)」로 확인하는 법을 한 줄 알린다.
+경로를 받으면 곧바로 `python3 scripts/suggest_folders.py "{볼트}"` — 폴더 후보(`material_folders`·`fragment_folders`)와 분류 정본(`word_notes`)이 한 번에 나온다.
+
+## 질문 1. 정리할 자료는 어디에 있나요?
+
+```bash
+python3 scripts/find_sources.py --materials
+```
+
+구글 드라이브·원드라이브·드롭박스·iCloud·문서·다운로드까지 훑은 폴더 후보(형식별 개수·최근 수정일 — 강의·자료·독서·보고서 같은 이름을 먼저)를 제시한다.
+한 번만 쓰는 파일이면 「파일을 이 창에 끌어다 놓으셔도 됩니다」라고 알리고 경로를 받는다 — 그 경우 `materials.sources` 는 비워 둔다.
+이어서 `python3 scripts/scan_inputs.py "{자료 폴더}" --mode material` → 형식별 개수, 설치가 필요한 도구(`ask_install` — PDF 약 8MB,
+사진·스캔은 글자 인식), 못 읽는 형식(`manual_only`)을 알린다. 설치는 그 문구로 **한 번** 여쭙고 승인 뒤에만.
+
+## 질문 2. 정리한 자료 노트는 볼트 어느 폴더에 넣을까요?
+
+`suggest_folders.py` 의 `material_folders` 후보를 번호로 제시한다(없으면 새 폴더 이름을 권한다 — 예: `자료`). → `materials.main_folder`
+자료 노트 = 원문을 그대로 보존한 노트 1개 + 조각 링크 목록.
+
+## 질문 3. 자료 조각(재사용할 작은 메모)은 어느 폴더에 넣을까요?
+
+`fragment_folders` 후보를 제시한다. 설교 조각 폴더와는 **따로 두기를 권한다**(설교 조각과 섞이면 찾기 어렵다). → `materials.fragment_folder`
+
+## 질문 4. (분류가 아직 없을 때) 분류(WORD)를 쓰시나요?
+
+```bash
+python3 scripts/find_word_template.py "{볼트}"        # word_notes 가 비었을 때
+python3 scripts/parse_word_source.py "{볼트}/{분류 노트}" --material
+```
+
+- 출력의 `d_axis` 로 분류표의 D축을 알 수 있다 — `분류표의 D축을 「Discipline — 주제 분류」로 읽었습니다` 처럼 한 줄로 확인받는다.
+  `Doctrine` → 신학·신앙 주제 / `Discipline` → 주제·학습·연구 키워드. 빈 값이면 `d_axis.ask` 로 한 번 여쭙는다.
+- 분류 노트가 없으면: 「WORD 생성기로 만든 대시보드를 볼트에 넣고 다시 하기」 / 「강의 표준 분류표(`data/word_preset.a4p.json`)」 / 「분류 없이」 중에서 고르게 한다.
+- 분류를 쓰면 함께 켠다(묻지 않는다): `use_word: true` · `route_scalar: true` · `single_world: true` · `wrap_values_in_wikilink: true` · `fragment_word: "full"`.
+
+## 질문 5. 진행 단계(Route) 확인
+
+`material_subset.ask` 문구 그대로 — 밖에서 새로 들여온 자료라 「입력」 성격 값을 권한다. → `materials.route`
+(설정에 이미 분류가 있으면 `parse_word_source.py` 를 다시 돌리지 않고 `classification.route_values` 에서 「입력」이 든 값을 권한다.)
+
+## 질문 6. 이렇게 설정할까요?
+
+아래 미리보기는 **화면에 보이게** 한다 — 답변 글에 그대로 쓰거나, 선택 창으로 물을 때는 미리보기 칸에 넣는다.
+스크립트 출력은 화면에서 접혀 보이지 않으므로, 그것만 보여 주고 「위 미리보기대로 저장할까요?」라고 묻지 않는다.
+
+```text
+이렇게 설정하겠습니다.
+
+  볼트            {vault}
+  자료 위치        {sources 또는 「그때그때 파일로」}  ({형식별 개수})
+  자료 노트        {materials.main_folder}
+  자료 조각        {materials.fragment_folder}
+  분류            {분류표 이름 · D축 Doctrine/Discipline · 진행 단계 {route}}
+  조각 분류        조각마다 W·O·R·D·태그 (World 는 조각 내용에 맞게)
+  성경구절 링크     {켬 / 끔 — D축이 Discipline 이면 끔}
+  같은 이름 노트    멈추고 물어봅니다
+
+저장할까요? 저장하려면 "OK 저장"이라고 답해 주세요.
+```
+
+**묻지 않고 정하는 값**: `materials.main_note_pattern: "{title}.md"`(자료 노트 이름 = 파일 이름) · `materials.fragment_world: ""`(조각 내용에 맞게) ·
+`materials.file_types`(기본 목록 — 한글·워드·PDF·파워포인트·엑셀·CSV·ODT·EPUB·HTML·RTF·DOC·MD·TXT) · `bible.enabled`(D축이 Discipline 이면 `false`).
+설교 정리 설정의 다른 값(`input`·`output`·`sermon_kinds`·`naming`)은 건드리지 않는다.
+
+저장 뒤 `python3 scripts/config_loader.py "{config}"` 로 확인하고, 자료 한 편으로 SKILL.md B-3(견본)까지 보여 드린다.

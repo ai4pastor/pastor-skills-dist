@@ -1,12 +1,17 @@
 ---
 name: pastor-sermon-basic
-description: 설교 파일(한글 .hwp/.hwpx · 워드 .docx · PDF · .md/.txt 등)을 Obsidian에 정리하는 가장 간단한 방법. 원고가 구글 드라이브·원드라이브에 있어도 찾아서 가져오고, 설교 구분(대예배·수요·새벽)을 물어 나눠 준다. 견본 한 편을 먼저 보여 드리고, 조각마다 분류·태그를 빠짐없이 붙인 뒤 자동 검토까지 거쳐 저장한다. 트리거 — "/pastor-sermon-basic", "설교 정리해줘", "설교 옵시디언에 넣어줘", "설교 임포트 쉽게".
+description: 설교 파일(한글 .hwp/.hwpx · 워드 .docx · PDF · .md/.txt 등)을 Obsidian에 정리하는 가장 간단한 방법. 원고가 구글 드라이브·원드라이브에 있어도 찾아서 가져오고, 설교 구분(대예배·수요·새벽)을 물어 나눠 준다. 원고 파일 이름이 제각각이어도 노트 이름은 한 틀(날짜_구분_제목_본문)로 맞춰 내 파일 예시로 먼저 보여 준다. 견본 한 편을 먼저 보여 드리고, 조각마다 분류·태그를 빠짐없이 붙인 뒤 자동 검토까지 거쳐 저장한다. 트리거 — "/pastor-sermon-basic", "설교 정리해줘", "설교 옵시디언에 넣어줘", "설교 임포트 쉽게".
 ---
 
 # pastor-sermon-basic
 
-설교를 Obsidian에 정리하는 **가장 간단한 경로**다. 목사님이 답할 것은 **어디서 가져와, 어떻게 나눠서,
-어디에 넣을지**뿐이다. 파일명 규칙·분류 방식·저장 형식은 스킬이 컴퓨터와 볼트를 읽어 추론하고 **확인만 받는다**.
+> **목사님께 보이는 글은 첫 줄부터 모두 한국어로 쓴다.** 도구를 부르기 전후의 짧은 진행 설명까지 한국어다 —
+> 예) 「설정 파일이 아직 없어 첫 설정을 시작하겠습니다.」(✗ "Config doesn't exist → first setup.")
+> 파일 경로 · 명령 · 설정 이름만 원문 그대로 둔다.
+
+설교를 Obsidian에 정리하는 **가장 간단한 경로**다. 목사님은 **내 설교가 있는 폴더**부터 고르시고, 스킬이 원고를 읽어 정리된 모양을
+보여 드리면 확인하신다. 파일명 규칙·분류 방식·저장 형식은 스킬이 컴퓨터와 볼트를 읽어 추론하고 **확인만 받는다** —
+단, **노트 이름 규칙은 내 파일 예시로 보여 드리고 고르게 한다**(원고 이름이 제각각이어도 노트 이름은 한 틀로).
 
 만들어지는 것(세밀 설정판 `pastor-sermon-import`와 같다):
 
@@ -41,10 +46,11 @@ python3 scripts/paths.py --ensure
 
 ## A. 첫 설정 (한 번만)
 
-`prompts/onboarding.md`를 읽고 **그대로** 진행한다 — 질문은 7개, 한 번에 하나씩, 후보를 번호로 제시한다
-(빈칸을 타이핑하게 두지 않는다). 순서: 볼트 → 원고 위치(클라우드 포함) → 설교 구분 → 메인 노트 폴더 →
-조각 폴더 → 분류(WORD — D축 Doctrine/Discipline 확인 포함) → 설정 미리보기 「OK 저장」.
-저장 뒤 `python3 scripts/config_loader.py "{config}"`로 확인하고, 설교 한 편으로 B-3(견본)까지 보여 드린다.
+`prompts/onboarding.md`를 읽고 **그대로** 진행한다 — 한 번에 한 단계, 후보를 번호로 제시한다(빈칸을 타이핑하게 두지 않는다).
+순서: **STEP 1** 설교 폴더(클라우드 포함) → **2** 분석 결과 확인(형식 · 이름 꼴 묶음 · 날짜 없는 원고) → **3** 어떤 설교인가
+(구분 · 설교 아닌 파일) → **4 노트 이름 규칙 ⭐**(한 글자 추천 · 내 파일 예시) → **5** 볼트 → **6 노트 형식 ⭐**(구분마다 폴더 추천 ·
+설교구분 속성 · 조각 폴더) → **7** 분류(WORD — D축 Doctrine/Discipline 확인 포함) → **8** 설정 미리보기(이름 예시 포함) 「OK 저장」 →
+**9** 견본. 저장 뒤 `python3 scripts/config_loader.py "{config}"`로 확인하고, 설교 한 편으로 B-3(견본)까지 보여 드린다.
 
 ---
 
@@ -131,7 +137,8 @@ python3 scripts/build_notes.py "{입력 경로}" --config "{config}" \
   --fragments "{fragments_dir}" --word "{word_dir}" --resume --review
 ```
 
-- 보여 드릴 것: 만들어질 파일 수, 구분별 편수(`by_sermon_kind`), 충돌, 건너뜀, 재개로 건너뜀, 경고.
+- 보여 드릴 것: 만들어질 파일 수, 구분별 편수(`by_sermon_kind`), 충돌, 건너뜀, 재개로 건너뜀,
+  설교가 아니라서 뺀 파일(`excluded_sources` — 주보·광고 등, 첫 설정에서 정한 낱말), 경고.
 - **`review`** — `lines`(원고별 한 줄)와 `items[].issues`(조각별 고칠 것·살펴볼 것)를 표로 보여 드리고 선택지로 여쭙는다:
   「걸린 조각만 고쳐 다시 검토(추천)」 / 「이대로 진행」 / 「직접 말하기」.
   고칠 때는 **걸린 조각만** 청크 JSON 에서 고치고 B-5를 다시 돌린다(원고 전체를 다시 분석하지 않는다).
@@ -168,6 +175,7 @@ python3 scripts/verify_output.py "{manifest 경로}" --config "{config}"
 자동 검토: {pass / 고친 것 X건 · 그대로 둔 것 Y건}
 성경구절: {M}개 링크 · 확인 필요 {K}개
 분류: {요약, 분류를 쓸 때}
+뺀 파일: {설교가 아니라서 뺀 파일 수 — 주보·광고 …, 있을 때}
 읽지 못한 파일 · 경고: {있으면 이유와 함께}
 로그: {manifest 경로}
 
@@ -190,7 +198,9 @@ python3 scripts/verify_output.py "{manifest 경로}" --config "{config}"
 ## 제공 스크립트
 
 - `scripts/paths.py` — 설정·작업파일 경로 (모든 단계의 경로 출처)
-- `scripts/find_sources.py` · `suggest_folders.py` · `find_word_template.py` · `guess_naming.py` — 볼트·원고·폴더·분류 정본·파일명 규칙 찾기
+- `scripts/find_sources.py` · `suggest_folders.py`(`--kinds` 구분별 폴더 제안) · `find_word_template.py` — 볼트·원고·폴더·분류 정본 찾기
+- `scripts/guess_naming.py` — 원고 이름 꼴 묶음 · 설교 구분(표시 묶음) · 설교 아닌 파일 · 날짜 없는 원고 · **노트 이름 예시**
+  (`--labels` 직접 정한 표시 글자 · `--date-fallback` · `--default-kind` 로 다시)
 - `scripts/parse_word_source.py` — 분류 노트에서 허용 목록 추출 (`--sermon-only` 설교용 부분집합 · `d_axis` 판별)
 - `scripts/ensure_tools.py` — 형식별 변환 도구 점검·격리 설치 (`--install pdf|ocr`)
 - `scripts/scan_inputs.py` · `extract_text.py`(한글 = 스킬에 포함된 syhwp · 워드·파워포인트 등 = 내장 리더 · PDF = pypdfium2 · 캐시) · `extract_meta.py` · `extract_bible_refs.py`

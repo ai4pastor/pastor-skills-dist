@@ -16,7 +16,7 @@ python3 scripts/paths.py --ensure
 python3 scripts/config_loader.py "{config}"      # config_exists 가 true 일 때
 ```
 
-- 설정이 있고 `vault.path`·분류(`classification.use_word`)가 채워져 있으면 → **질문 1~3만** 하고 확인으로 간다(설교 정리 설정을 함께 쓴다).
+- 설정이 있고 `vault.path`·분류(`classification.use_word`)가 채워져 있으면 → **질문 1~3만**(1-1 이름 규칙 포함) 하고 확인으로 간다(설교 정리 설정을 함께 쓴다).
 - 설정이 없으면 → 질문 0(볼트)·질문 4(분류표)까지 함께 한다.
 
 ---
@@ -39,7 +39,31 @@ python3 scripts/find_sources.py --materials
 구글 드라이브·원드라이브·드롭박스·iCloud·문서·다운로드까지 훑은 폴더 후보(형식별 개수·최근 수정일 — 강의·자료·독서·보고서 같은 이름을 먼저)를 제시한다.
 한 번만 쓰는 파일이면 「파일을 이 창에 끌어다 놓으셔도 됩니다」라고 알리고 경로를 받는다 — 그 경우 `materials.sources` 는 비워 둔다.
 이어서 `python3 scripts/scan_inputs.py "{자료 폴더}" --mode material` → 형식별 개수, 설치가 필요한 도구(`ask_install` — PDF 약 8MB,
-사진·스캔은 글자 인식), 못 읽는 형식(`manual_only`)을 알린다. 설치는 그 문구로 **한 번** 여쭙고 승인 뒤에만.
+사진·스캔은 글자 인식), 못 읽는 형식(`manual_only`), 클라우드에서 아직 내려오지 않은 파일(`note_online_only`)을 알린다.
+설치는 그 문구로 **한 번** 여쭙고 승인 뒤에만.
+
+## 질문 1-1. 자료 노트 이름을 어떻게 정할까요?
+
+원본 파일 이름은 그대로 두고, 볼트에 만드는 **자료 노트 이름만** 정한다. 내 자료로 예시를 먼저 만든다
+(파일 하나만 받았으면 그 파일 경로를 넣는다):
+
+```bash
+python3 scripts/guess_naming.py "{자료 폴더}" --mode material
+```
+
+```text
+자료 노트 이름을 어떻게 정할까요? (내 자료로 만든 예시입니다)
+
+  1) 문서 제목(첫 줄)으로   youth.pptx → 청소년부 수련회 — 빛과 소금.md
+  2) 파일 이름 그대로       youth.pptx → youth.md
+  3) 날짜_제목             youth.pptx → 261202_청소년부 수련회 — 빛과 소금.md   (날짜: 파일 이름, 없으면 파일 날짜)
+```
+
+- 예시는 `name_examples[].names` 에서 글자 그대로 — 파일마다 한 줄씩 세 가지를 나란히 보여 준다(두세 개).
+- 추천은 `recommended`(첫 번째에 「(추천)」)와 그 까닭 `why` — 파일 이름이 영어·번호 위주면 문서 제목, 이미 제목이 잘 적혀 있으면 파일 이름.
+- `note` 가 있는 예시(스캔 PDF 등)는 「도구를 설치한 뒤에 문서 제목을 읽습니다 — 지금은 파일 이름」이라고 함께 적는다.
+- 고른 값은 `options[고른 이름]` 의 세 설정(`materials.title_source` · `materials.main_note_pattern` · `materials.date_fallback`)을 그대로 넣는다.
+  문서 제목을 못 읽은 자료는 파일 이름으로 채워진다.
 
 ## 질문 2. 정리한 자료 노트는 볼트 어느 폴더에 넣을까요?
 
@@ -77,6 +101,7 @@ python3 scripts/parse_word_source.py "{볼트}/{분류 노트}" --material
 
   볼트            {vault}
   자료 위치        {sources 또는 「그때그때 파일로」}  ({형식별 개수})
+  노트 이름        {문서 제목 / 파일 이름 / 날짜_제목}   예) {name_examples[0] 의 고른 이름}
   자료 노트        {materials.main_folder}
   자료 조각        {materials.fragment_folder}
   분류            {분류표 이름 · D축 Doctrine/Discipline · 진행 단계 {route}}
@@ -87,7 +112,7 @@ python3 scripts/parse_word_source.py "{볼트}/{분류 노트}" --material
 저장할까요? 저장하려면 "OK 저장"이라고 답해 주세요.
 ```
 
-**묻지 않고 정하는 값**: `materials.main_note_pattern: "{title}.md"`(자료 노트 이름 = 파일 이름) · `materials.fragment_world: ""`(조각 내용에 맞게) ·
+**묻지 않고 정하는 값**: `materials.fragment_world: ""`(조각 내용에 맞게) ·
 `materials.file_types`(기본 목록 — 한글·워드·PDF·파워포인트·엑셀·CSV·ODT·EPUB·HTML·RTF·DOC·MD·TXT) · `bible.enabled`(D축이 Discipline 이면 `false`).
 설교 정리 설정의 다른 값(`input`·`output`·`sermon_kinds`·`naming`)은 건드리지 않는다.
 

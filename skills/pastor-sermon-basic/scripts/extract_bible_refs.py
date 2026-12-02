@@ -63,8 +63,11 @@ EXPANDED = {
 BOOK_PATTERN = "|".join(
     map(re.escape, sorted(set(EXPANDED) | VALID_BOOKS, key=len, reverse=True))
 )
-# 지원 표기: 요 3:16 / 요3:16 / 요한복음 3장 16절 / 요 3장 16-18절 / 시편 23편 1절 / 시 33:6, 9
-REF_RE = re.compile(rf"(?P<book>{BOOK_PATTERN})\s*(?P<chapter>\d+)\s*[:장편]\s*(?P<verses>\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*)\s*절?")
+# 범위 표시 — 붙임표(-) · 긴 줄표(– —) · 물결(~ ∼). 한글 문서·파워포인트는 「13–16절」「16~18절」을 흔히 쓴다.
+RANGE_DASH = "-–—~∼"
+# 지원 표기: 요 3:16 / 요3:16 / 요한복음 3장 16절 / 요 3장 16-18절 / 마 5장 13–16절 / 요 3:16~18 / 시편 23편 1절 / 시 33:6, 9
+REF_RE = re.compile(rf"(?P<book>{BOOK_PATTERN})\s*(?P<chapter>\d+)\s*[:장편]\s*"
+                    rf"(?P<verses>\d+(?:\s*[{RANGE_DASH}]\s*\d+)?(?:\s*,\s*\d+(?:\s*[{RANGE_DASH}]\s*\d+)?)*)\s*절?")
 CHAPTER_ONLY_RE = re.compile(rf"(?P<book>{BOOK_PATTERN})\s*(?P<chapter>\d+)\s*(?:장|편)(?!\s*[:장]?\s*\d)")
 
 
@@ -84,6 +87,7 @@ def normalize(book: str, chapter: str, verses: str, config: dict[str, Any]) -> l
     range_policy = config.get("bible", {}).get("range_policy", "expand_each_verse")
     max_range = int(config.get("bible", {}).get("max_range_expand", 50))
     out: list[dict[str, str]] = []
+    verses = re.sub(rf"\s*[{RANGE_DASH}]\s*", "-", verses)  # 줄표·물결 범위를 붙임표 하나로
     for part in re.split(r"\s*,\s*", verses):
         if "-" in part:
             start, end = [int(x) for x in part.split("-", 1)]

@@ -12,7 +12,8 @@
       "pdf",
       "hwpx",
       "hwp"
-    ]
+    ],
+    "exclude_words": []
   },
   "output": {
     "main_sermon_folder": "",
@@ -41,6 +42,8 @@
     "main_folder": "",
     "fragment_folder": "",
     "main_note_pattern": "{title}.md",
+    "title_source": "filename",
+    "date_fallback": "",
     "fragment_world": "",
     "route": ""
   },
@@ -50,7 +53,9 @@
     "marker_to_kind": {},
     "frontmatter_key": "설교구분",
     "folder_by_kind": {},
-    "world_by_kind": {}
+    "world_by_kind": {},
+    "label_by_kind": {},
+    "default_kind": ""
   },
   "naming": {
     "main_note_pattern": "{date}_{title}_{main_passage}.md",
@@ -61,7 +66,8 @@
     "fragment_collision_policy": "skip",
     "target_markers": [],
     "folder_to_target": {},
-    "folder_number_prefix_strip": true
+    "folder_number_prefix_strip": true,
+    "date_fallback": ""
   },
   "classification": {
     "use_word": false,

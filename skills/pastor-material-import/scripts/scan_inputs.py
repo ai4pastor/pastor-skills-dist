@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config_loader import load_config  # noqa: E402
 from ensure_tools import FORMATS, IMAGE_KEYS, check as check_tools  # noqa: E402
 from extract_text import SUPPORTED  # noqa: E402
-from note_utils import sidecar_reason  # noqa: E402
+from note_utils import compare_key, sidecar_reason  # noqa: E402
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")  # 윈도우에서 파이프로 실행돼도 한글·기호를 출력 (cp949 함정)
@@ -40,23 +40,64 @@ SKIP_LABELS = {
 }
 
 
+# 클라우드 「온라인 전용」 파일 — 크기는 있지만 내용이 아직 컴퓨터에 없다. 읽을 때 내려받느라 느리거나,
+# 인터넷이 끊기면 못 읽는다. macOS: SF_DATALESS(구글 드라이브 스트리밍 · iCloud 저장 공간 최적화),
+# 윈도우: RECALL_ON_DATA_ACCESS · RECALL_ON_OPEN · OFFLINE(원드라이브 「필요할 때 다운로드」).
+MAC_DATALESS = 0x40000000
+WIN_ONLINE_ONLY = 0x400000 | 0x40000 | 0x1000
+
+
+def online_only(path: Path) -> bool:
+    try:
+        st = path.stat()
+    except OSError:
+        return False
+    if getattr(st, "st_flags", 0) & MAC_DATALESS:
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & WIN_ONLINE_ONLY)
+
+
+def icloud_placeholder(path: Path) -> bool:
+    """iCloud 가 내려받기 전에 두는 자리표시 파일(「.설교.docx.icloud」)."""
+    return path.name.startswith(".") and path.name.endswith(".icloud")
+
+
 def declared_types(config: dict | None, section: str = "input") -> set[str]:
     """설정에 적힌 가져올 형식. section = input(설교) 또는 materials(자료)."""
     raw = ((config or {}).get(section, {}) or {}).get("file_types") or []
     return {f".{str(t).lower().lstrip('.')}" for t in raw}
 
 
+def exclude_hit(path: Path, config: dict | None, section: str) -> str:
+    """설교 정리 설정의 input.exclude_words(주보·광고 …)가 이름에 든 파일이면 그 낱말 — build_notes 와 같은 규칙."""
+    if section != "input":
+        return ""
+    words = [str(w).strip() for w in ((config or {}).get("input", {}) or {}).get("exclude_words") or [] if str(w).strip()]
+    stem = compare_key(path.stem).lower()
+    for word in sorted(words, key=len, reverse=True):
+        if compare_key(word).lower() in stem:
+            return word
+    return ""
+
+
 def scan(path: Path, config: dict | None = None, section: str = "input") -> dict[str, object]:
     candidates = [path] if path.is_file() else [p for p in path.rglob("*") if p.is_file()]
     declared = declared_types(config, section)
+    excluded: dict[str, int] = {}
 
     files: list[dict[str, object]] = []
     skipped: list[dict[str, object]] = []
     by_suffix: dict[str, int] = {}
     undeclared: dict[str, int] = {}
+    cloud_only: list[str] = []
 
     for p in sorted(candidates):
         suffix = p.suffix.lower()
+        if icloud_placeholder(p):
+            cloud_only.append(p.name[1:-len(".icloud")])
+            skipped.append({"path": str(p), "name": p.name, "reason": "icloud_placeholder",
+                            "note": "iCloud 에서 아직 내려오지 않은 파일입니다 — Finder 에서 「지금 다운로드」를 누른 뒤 다시 해 주세요"})
+            continue
         reason = sidecar_reason(p)
         if reason:
             skipped.append({"path": str(p), "name": p.name, "reason": reason,
@@ -68,6 +109,10 @@ def scan(path: Path, config: dict | None = None, section: str = "input") -> dict
                                     ".hwp / .hwpx / .docx / .pdf / .txt 중 하나로 저장해 주세요"})
             continue
 
+        word = exclude_hit(p, config, section) if not path.is_file() else ""
+        if word:
+            excluded[word] = excluded.get(word, 0) + 1
+            continue
         by_suffix[suffix] = by_suffix.get(suffix, 0) + 1
         in_scope = (not declared) or suffix in declared
         if not in_scope:
@@ -76,8 +121,12 @@ def scan(path: Path, config: dict | None = None, section: str = "input") -> dict
             size = p.stat().st_size
         except OSError:
             size = 0
-        files.append({"path": str(p), "name": p.name, "suffix": suffix,
-                      "supported": True, "in_config_scope": in_scope, "size": size})
+        row = {"path": str(p), "name": p.name, "suffix": suffix,
+               "supported": True, "in_config_scope": in_scope, "size": size}
+        if online_only(p):
+            row["online_only"] = True
+            cloud_only.append(p.name)
+        files.append(row)
 
     result: dict[str, object] = {
         "input": str(path),
@@ -88,6 +137,18 @@ def scan(path: Path, config: dict | None = None, section: str = "input") -> dict
         "skipped": skipped,
         "files": files,
     }
+
+    if excluded:
+        result["excluded_by_words"] = excluded
+        result["note_excluded"] = ("설교가 아니라서 빼기로 정한 파일 " + " · ".join(f"{w} {n}개" for w, n in excluded.items())
+                                   + " 은 정리하지 않습니다(원본은 그대로).")
+
+    if cloud_only:
+        result["online_only"] = len(cloud_only)
+        result["online_only_examples"] = cloud_only[:5]
+        result["note_online_only"] = (f"클라우드에만 있고 컴퓨터에는 아직 내려오지 않은 파일이 {len(cloud_only)}개 있습니다. "
+                                      "읽을 때 내려받느라 느릴 수 있고, 인터넷이 끊기면 못 읽습니다 — 구글 드라이브는 폴더 오른쪽 클릭 → "
+                                      "「오프라인 사용 가능」, iCloud·원드라이브는 「지금 다운로드」·「항상 이 장치에 유지」를 권합니다.")
 
     if undeclared:
         labels = " · ".join(f"{suffix}({count}편)" for suffix, count in undeclared.items())

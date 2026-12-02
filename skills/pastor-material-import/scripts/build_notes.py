@@ -53,22 +53,63 @@ def backlink_label(mode: str) -> str:
     return "원본 자료" if mode == "material" else "원본 설교"
 
 
-def collect_inputs(input_path: Path, config: dict[str, Any] | None = None, section: str = "input") -> list[Path]:
-    """Collect source files, honouring <section>.file_types (input = 설교, materials = 자료).
+def excluded_word(path: Path, config: dict[str, Any] | None, section: str = "input") -> str:
+    """이름에 설교가 아닌 표시(주보·광고·회의록 …)가 들어 있으면 그 낱말. 설교 정리(input)에만 쓴다."""
+    if section != "input":
+        return ""
+    words = [str(w).strip() for w in ((config or {}).get("input", {}).get("exclude_words") or []) if str(w).strip()]
+    if not words:
+        return ""
+    stem = compare_key(path.stem).lower()
+    for word in sorted(words, key=len, reverse=True):
+        if compare_key(word).lower() in stem:
+            return word
+    return ""
 
-    A file named explicitly is always processed; the filter only applies when
-    walking a folder.
-    """
+
+def walk_inputs(input_path: Path, config: dict[str, Any] | None = None,
+                section: str = "input") -> tuple[list[Path], list[dict[str, str]]]:
+    """(정리할 파일, 이름 낱말로 뺀 파일). 폴더를 훑을 때만 거른다 — 직접 고른 파일은 그대로 정리한다."""
     if input_path.is_file():
-        return [input_path]
+        return [input_path], []
     allowed = set(SUPPORTED)
     declared = {f".{str(t).lower().lstrip('.')}" for t in ((config or {}).get(section, {}).get("file_types") or [])}
     if declared:
         allowed &= declared
-    return sorted(
-        p for p in input_path.rglob("*")
-        if p.is_file() and p.suffix.lower() in allowed and not is_sidecar(p)
-    )
+    files: list[Path] = []
+    excluded: list[dict[str, str]] = []
+    for p in sorted(input_path.rglob("*")):
+        if not p.is_file() or p.suffix.lower() not in allowed or is_sidecar(p):
+            continue
+        word = excluded_word(p, config, section)
+        if word:
+            excluded.append({"source": str(p), "word": word})
+            continue
+        files.append(p)
+    return files, excluded
+
+
+def collect_inputs(input_path: Path, config: dict[str, Any] | None = None, section: str = "input") -> list[Path]:
+    """Collect source files, honouring <section>.file_types (input = 설교, materials = 자료).
+
+    A file named explicitly is always processed; the filter only applies when
+    walking a folder. 설교 정리(input)는 input.exclude_words 가 든 이름(주보·광고 …)도 뺀다.
+    """
+    return walk_inputs(input_path, config, section)[0]
+
+
+def note_name_values(meta: dict[str, Any]) -> dict[str, str]:
+    """메인 노트 이름 자리 — 정리(build_plan)와 이름 미리보기(guess_naming)가 같은 값을 쓴다."""
+    return {
+        "date": str(meta.get("date", "")),
+        "yymmdd": str(meta.get("yymmdd", "")),
+        "title": str(meta.get("title", "")),
+        "main_passage": str(meta.get("main_passage", "")),
+        "sermon_id": str(meta.get("sermon_id", "")),
+        "target": str(meta.get("target", "")),
+        "kind": str(meta.get("sermon_kind", "")),
+        "label": str(meta.get("label", "")),
+    }
 
 
 def split_sentences(text: str) -> list[str]:
@@ -555,7 +596,7 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
     if fragment_policy == "merge" and "{title}" not in config["naming"].get("fragment_note_pattern", ""):
         # 파일명이 제목과 같지 않으면 같은 조각을 다시 찾을 수 없어 병합이 성립하지 않는다.
         fragment_policy = "skip"
-    files = collect_inputs(input_path, config, "materials" if mode == "material" else "input")
+    files, excluded = walk_inputs(input_path, config, "materials" if mode == "material" else "input")
     main_pattern = (str(materials.get("main_note_pattern") or "{title}.md") if mode == "material"
                     else config["naming"]["main_note_pattern"])
     fixed_material_route = str(materials.get("route") or "").strip() if mode == "material" else ""
@@ -587,15 +628,7 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
                 continue
             warnings.extend(str(w) for w in (extracted.get("warnings") or []))
             sermon_kind = str(meta.get("sermon_kind") or "")
-            main_name = apply_pattern(main_pattern, {
-                "date": meta.get("date", ""),
-                "yymmdd": meta.get("yymmdd", ""),
-                "title": meta["title"],
-                "main_passage": meta.get("main_passage", ""),
-                "sermon_id": meta["sermon_id"],
-                "target": meta.get("target", ""),
-                "kind": sermon_kind,
-            })
+            main_name = apply_pattern(main_pattern, note_name_values(meta))
             main_name = unique_name(main_name.removesuffix(".md"), used_main_names)
             if mode == "material":
                 main_path = vault / ensure_relative_folder(materials["main_folder"]) / main_name
@@ -643,6 +676,7 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
                     "yymmdd": meta.get("yymmdd", ""),
                     "target": meta.get("target", ""),
                     "kind": sermon_kind,
+                    "label": str(meta.get("label", "")),
                 }
                 frag_name = apply_pattern(config["naming"]["fragment_note_pattern"], pattern_values)
                 frag_name = unique_name(frag_name.removesuffix(".md"), used_fragment_names)
@@ -718,7 +752,8 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
         except Exception as exc:
             failures.append({"source": str(source), "error": str(exc), "type": type(exc).__name__})
     return {"created": datetime.now().isoformat(timespec="minutes"), "mode": "dry-run", "kind": mode,
-            "vault": str(vault), "log_folder": str(log_folder), "items": items, "failures": failures, "resumed": resumed}
+            "vault": str(vault), "log_folder": str(log_folder), "items": items, "failures": failures, "resumed": resumed,
+            "excluded": excluded}
 
 
 def summarize_plan(plan: dict[str, Any]) -> dict[str, Any]:
@@ -761,6 +796,9 @@ def summarize_plan(plan: dict[str, Any]) -> dict[str, Any]:
         "failed_sources": len(plan.get("failures", [])),
         "resumed_sources": len(plan.get("resumed", [])),
         "resumed": plan.get("resumed", []),
+        # 이름에 설교가 아닌 표시(input.exclude_words — 주보·광고 …)가 있어 뺀 파일
+        "excluded_sources": len(plan.get("excluded", [])),
+        "excluded": plan.get("excluded", []),
         "planned_files": len(files),
         "by_sermon_kind": by_kind,
         "fragment_modes": {item["source"]: item.get("fragment_mode", "") for item in plan["items"]},

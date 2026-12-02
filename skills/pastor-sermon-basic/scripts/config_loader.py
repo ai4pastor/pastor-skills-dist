@@ -37,6 +37,10 @@ HOME_ENV_VAR = "PASTOR_SERMON_IMPORT_HOME"
 DEFAULT_HOME = "~/.pastor-sermon-import"
 
 REQUIRED_TOP_LEVEL = {"vault", "input", "output", "naming", "classification", "bible", "safety"}
+# 이름에 날짜가 없는 원고·자료의 날짜 — "" 날짜 없이 / file 파일 날짜 / text 원고 앞부분에 적힌 날짜
+DATE_FALLBACKS = {"", "file", "text"}
+# 자료 노트 제목 — filename 파일 이름 / text 문서 첫 줄(제목줄)
+TITLE_SOURCES = {"filename", "text"}
 
 
 def home() -> Path:
@@ -69,7 +73,10 @@ def default_config() -> dict[str, Any]:
     return {
         "version": 3,
         "vault": {"path": ""},
-        "input": {"sermon_sources": [], "file_types": ["docx", "md", "txt", "pdf", "hwpx", "hwp"]},
+        # exclude_words: 이름에 이 낱말이 든 파일은 설교로 정리하지 않는다(주보·광고·회의록 …).
+        # 온보딩 STEP 3 에서 원고 폴더에 실제로 있던 낱말만 채운다 — 기본값은 비워 둔다.
+        "input": {"sermon_sources": [], "file_types": ["docx", "md", "txt", "pdf", "hwpx", "hwp"],
+                  "exclude_words": []},
         "output": {"main_sermon_folder": "", "fragment_folder": "", "log_folder": ".vault-sermon-import/logs"},
         # 자료 정리(pastor-material-import) — 설교가 아닌 외부 자료(강의안·책·PDF·회의록 …).
         # 볼트·분류는 위 설정을 함께 쓰고, 넣을 폴더와 형식만 따로 둔다. 폴더는 온보딩에서만 채운다.
@@ -80,6 +87,10 @@ def default_config() -> dict[str, Any]:
             "main_folder": "",
             "fragment_folder": "",
             "main_note_pattern": "{title}.md",
+            # 자료 노트 제목 — filename: 파일 이름(앞뒤 날짜는 떼어 날짜로) / text: 문서 첫 줄(제목줄).
+            "title_source": "filename",
+            # 이름에 날짜가 없는 자료의 {yymmdd} — "": 비움 / file: 파일 날짜 / text: 문서 안 날짜.
+            "date_fallback": "",
             # 자료 조각의 World — 비우면 조각 내용에 맞는 값을 허용 목록에서 고른다.
             "fragment_world": "",
             # 자료의 Route — 비우면 허용 목록에서 「입력」 성격 값을 권한다(새로 들여온 자료).
@@ -94,6 +105,12 @@ def default_config() -> dict[str, Any]:
             "frontmatter_key": "설교구분",
             "folder_by_kind": {},
             "world_by_kind": {},
+            # 구분마다 노트 이름에 쓸 표시 글자 — 이름 자리 {label}. 예: 주일대예배 → 대.
+            # 원고 표시가 제각각(대·대예배·주일설교)이어도 노트 이름은 이 글자 하나로 맞춘다.
+            # 비어 있는 구분은 구분 이름 그대로 쓴다.
+            "label_by_kind": {},
+            # 이름·폴더에 구분 단서가 없는 원고를 이 구분으로 본다(예: 주일 설교만 모아 둔 폴더). 비우면 구분 없음.
+            "default_kind": "",
         },
         "naming": {
             "main_note_pattern": "{date}_{title}_{main_passage}.md",
@@ -107,6 +124,9 @@ def default_config() -> dict[str, Any]:
             "target_markers": [],
             "folder_to_target": {},
             "folder_number_prefix_strip": True,
+            # 파일 이름에 날짜가 없는 원고 — "": 날짜 없이 / file: 파일 날짜(마지막 저장한 날) /
+            # text: 원고 앞부분에 적힌 날짜. 온보딩 STEP 2 에서 고른다.
+            "date_fallback": "",
         },
         "classification": {
             "use_word": False,
@@ -208,7 +228,7 @@ def validate_sermon_kinds(kinds: Any) -> None:
     declared = {v.strip() for v in values if v.strip()}
     if kinds.get("enabled") and not declared:
         raise ValueError("sermon_kinds.enabled is true but sermon_kinds.values is empty")
-    for key in ("marker_to_kind", "folder_by_kind", "world_by_kind"):
+    for key in ("marker_to_kind", "folder_by_kind", "world_by_kind", "label_by_kind"):
         mapping = kinds.get(key, {})
         if not isinstance(mapping, dict):
             raise ValueError(f"sermon_kinds.{key} must be an object")
@@ -220,6 +240,15 @@ def validate_sermon_kinds(kinds: Any) -> None:
     for kind, folder in (kinds.get("folder_by_kind") or {}).items():
         if escapes_vault(str(folder)):
             raise ValueError(f"sermon_kinds.folder_by_kind['{kind}'] must be a vault-relative folder: {folder}")
+    default_kind = kinds.get("default_kind", "")
+    if not isinstance(default_kind, str):
+        raise ValueError("sermon_kinds.default_kind must be a string")
+    if default_kind.strip() and default_kind.strip() not in declared:
+        raise ValueError(f"sermon_kinds.default_kind refers to an undeclared kind: {default_kind}")
+    for kind, label in (kinds.get("label_by_kind") or {}).items():
+        # 표시 글자는 노트 이름에 들어간다 — 이름 자리 구분자(_)나 경로 문자가 섞이면 이름 꼴이 깨진다.
+        if not isinstance(label, str) or re.search(r"[_/\\:]", label):
+            raise ValueError(f"sermon_kinds.label_by_kind['{kind}'] must be a short text without _ / \\ : — {label!r}")
 
 
 def validate_materials(materials: Any) -> None:
@@ -235,6 +264,10 @@ def validate_materials(materials: Any) -> None:
         folder = str(materials.get(key) or "")
         if folder and escapes_vault(folder):
             raise ValueError(f"materials.{key} must be a vault-relative folder: {folder}")
+    if materials.get("title_source", "filename") not in TITLE_SOURCES:
+        raise ValueError(f"materials.title_source must be one of {sorted(TITLE_SOURCES)}")
+    if materials.get("date_fallback", "") not in DATE_FALLBACKS:
+        raise ValueError(f"materials.date_fallback must be one of {sorted(DATE_FALLBACKS)}")
 
 
 def validate_config(config: dict[str, Any]) -> None:
@@ -253,6 +286,9 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ValueError("unsafe config: safety.require_approval_before_write must be true")
     if not isinstance(config["input"].get("sermon_sources"), list):
         raise ValueError("input.sermon_sources must be a list")
+    exclude = config["input"].get("exclude_words", [])
+    if not isinstance(exclude, list) or any(not isinstance(w, str) for w in exclude):
+        raise ValueError("input.exclude_words must be a list of strings")
 
     naming = config["naming"]
     if naming.get("collision_policy", "ask") not in {"ask", "skip"}:
@@ -263,6 +299,8 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ValueError("naming.target_markers must be a list")
     if not isinstance(naming.get("folder_to_target", {}), dict):
         raise ValueError("naming.folder_to_target must be an object")
+    if naming.get("date_fallback", "") not in DATE_FALLBACKS:
+        raise ValueError(f"naming.date_fallback must be one of {sorted(DATE_FALLBACKS)}")
     validate_sermon_kinds(config.get("sermon_kinds"))
 
     if not isinstance(config["classification"].get("require_value_prefix", {}), dict):

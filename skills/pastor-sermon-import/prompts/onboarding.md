@@ -87,7 +87,7 @@ python3 scripts/guess_naming.py "{설교 폴더}"
 | 선택 | 설정 |
 |---|---|
 | 노트 속성으로만 | `sermon_kinds.frontmatter_key: "설교구분"` |
-| 파일명에 표시 | `naming.main_note_pattern` 에 `{kind}` (짧은 표시는 `{target}`) |
+| 파일명에 표시 | `naming.main_note_pattern` 에 `{label}` — 구분마다 정한 표시 글자(`sermon_kinds.label_by_kind`, 예: 주일대예배 → 대)로 원고 표시가 제각각이어도 통일. 비우면 구분 이름. (구분 이름 그대로 `{kind}` · 원고 표시 그대로 `{target}` 도 된다) |
 | 구분마다 폴더 | `sermon_kinds.folder_by_kind` — 구분별 폴더를 이어서 여쭤본다 |
 | 속성 + 파일명 (권장) | 위 두 개를 함께 |
 | 구분하지 않음 | `sermon_kinds.enabled: false` |

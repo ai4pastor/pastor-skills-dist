@@ -20,6 +20,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import sys
 import time
 
@@ -220,6 +221,53 @@ def score_folder(folder: Path, info: dict, words: tuple[str, ...] = SERMON_WORDS
     return score, why
 
 
+YEAR_NAME_RE = re.compile(r"^(?:19|20)\d{2}(?:년)?$")
+
+
+def rollup(candidates: list[dict], roots: list[Path], words: tuple[str, ...]) -> list[dict]:
+    """하위 폴더 여럿(연도별 2024·2025 … 또는 설교 폴더 아래 부서별)에 나뉜 원고를 위 폴더 하나로 묶는다.
+
+    목사님은 「설교 원고」 한 곳을 고르면 되고, 그 아래 연도 폴더를 하나씩 고르지 않아도 된다.
+    검색 시작 폴더(문서·바탕화면·드라이브 뿌리)까지는 묶지 않는다 — 전혀 다른 폴더가 섞인다.
+    """
+    root_keys = {str(r) for r in roots}
+    by_parent: dict[str, list[dict]] = {}
+    for cand in candidates:
+        by_parent.setdefault(str(Path(cand["path"]).parent), []).append(cand)
+    merged: list[dict] = []
+    covered: set[str] = set()
+    for parent, kids in by_parent.items():
+        if len(kids) < 2 or parent in root_keys:
+            continue
+        names = sorted(Path(k["path"]).name for k in kids)
+        years = [n for n in names if YEAR_NAME_RE.match(n)]
+        parent_name = Path(parent).name.lower()
+        if len(years) < 2 and not any(word in parent_name for word in words):
+            continue
+        by_suffix: dict[str, int] = {}
+        documents = readable = 0
+        latest = ""
+        samples: list[str] = []
+        own = inspect_folder(Path(parent))
+        for part in kids + ([own] if own else []):
+            for suffix, count in part["by_suffix"].items():
+                by_suffix[suffix] = by_suffix.get(suffix, 0) + count
+            documents += part["documents"]
+            readable += part["readable"]
+            latest = max(latest, part.get("latest_modified", ""))
+            samples.extend(part["samples"][:2])
+        what = "연도별 하위 폴더" if len(years) >= 2 else "하위 폴더"
+        merged.append({"path": parent, "where": kids[0]["where"], "score": max(k["score"] for k in kids) + 2,
+                       "why": [f"{what} {len(kids)}개에 원고 ({' · '.join(names[:6])}{' …' if len(names) > 6 else ''})"],
+                       "by_suffix": dict(sorted(by_suffix.items(), key=lambda kv: -kv[1])),
+                       "documents": documents, "readable": readable, "samples": samples[:6],
+                       "latest_modified": latest, "subfolders": names})
+        covered.update(k["path"] for k in kids)
+        covered.add(parent)
+    rest = [c for c in candidates if c["path"] not in covered]
+    return merged + rest
+
+
 def find_sermon_folders(roots: list[Path], limit: int, words: tuple[str, ...] = SERMON_WORDS) -> dict[str, object]:
     budget = Budget()
     candidates: list[dict] = []
@@ -245,6 +293,8 @@ def find_sermon_folders(roots: list[Path], limit: int, words: tuple[str, ...] = 
             candidates.append({"path": str(folder), "where": label_for(root), "score": score,
                                "why": why, **info})
 
+    # 두 번 묶는다 — 「설교/2024/대예배」처럼 두 겹으로 나뉜 경우도 「설교」 하나로.
+    candidates = rollup(rollup(candidates, roots, words), roots, words)
     candidates.sort(key=lambda r: (-r["score"], -r["documents"], r["path"]))
     result: dict[str, object] = {
         "platform": platform.system(),

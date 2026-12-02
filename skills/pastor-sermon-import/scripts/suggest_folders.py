@@ -169,10 +169,79 @@ def find_word_notes(vault: Path, folders: list[tuple[Path, int]], limit: int) ->
     return hits[:limit]
 
 
+def number_prefix(name: str) -> int | None:
+    m = re.match(r"^(\d+)[.\-]?\s", nfc(name))
+    return int(m.group(1)) if m else None
+
+
+def kind_folders(vault: Path, folders: list[tuple[Path, int]], sermon_candidates: list[dict],
+                 kinds: list[str], base: str = "") -> dict:
+    """설교 구분마다 넣을 폴더 — 볼트에 이미 있으면 그 폴더, 없으면 볼트 번호 체계에 맞춘 새 이름.
+
+    예: 「200. 설교」 아래 210·220 이 있으면 새 구분은 230, 「20. 설교」 아래 21·22 면 23,
+    번호 체계가 없으면 「설교/새벽기도회」.
+    """
+    from guess_naming import kind_for  # 설교 구분 사전 — 설교 정리 스킬에만 있는 파일이라 여기서 불러온다
+
+    if not base:
+        top = sermon_candidates[0]["path"] if sermon_candidates else ""
+        if top and kind_for(strip_number_prefix(Path(top).name)):
+            top = str(Path(top).parent) if str(Path(top).parent) != "." else ""
+        base = top
+    base_path = Path(base) if base else Path("설교")
+    existing: dict[str, str] = {}
+    for rel, _count in folders:
+        if len(rel.parts) > MAX_DEPTH:
+            continue
+        hit = kind_for(strip_number_prefix(nfc(rel.name)))
+        if hit and hit not in existing and (not base or str(rel).startswith(str(base_path))):
+            existing[hit] = str(rel)
+    base_number = number_prefix(base_path.name)
+    used_numbers: set[int] = set()
+    if (vault / base_path).is_dir():
+        for child in (vault / base_path).iterdir():
+            if child.is_dir():
+                n = number_prefix(child.name)
+                if n is not None:
+                    used_numbers.add(n)
+    out = []
+    # 번호 간격 — 백 단위 폴더(200.) 아래는 10씩(210·220), 십 단위(20.) 아래는 1씩(21·22). 그 밖은 번호 없이.
+    step = span = 0
+    if base_number is not None and base_number >= 100 and base_number % 100 == 0:
+        step, span = 10, 100
+    elif base_number is not None and base_number >= 10 and base_number % 10 == 0:
+        step, span = 1, 10
+    next_number = None
+    if step:
+        # 새 폴더는 있는 번호 **뒤에** 붙인다(사이를 채우지 않는다).
+        siblings = [n for n in used_numbers if base_number < n < base_number + span]
+        next_number = (max(siblings) if siblings else base_number) + step
+    for kind in kinds:
+        if kind in existing:
+            out.append({"kind": kind, "path": existing[kind], "exists": True, "why": "볼트에 이미 있는 폴더"})
+            continue
+        if next_number is not None:
+            while next_number in used_numbers:
+                next_number += step
+            if next_number >= base_number + span:
+                next_number = None  # 번호가 다 찼으면 번호 없이
+        if next_number is not None:
+            name = f"{next_number}. {kind}"
+            used_numbers.add(next_number)
+            why = f"「{base_path.name}」 번호 체계에 맞춘 새 폴더"
+        else:
+            name = kind
+            why = "새 폴더"
+        out.append({"kind": kind, "path": str(base_path / name), "exists": False, "why": why})
+    return {"base": str(base_path), "base_exists": (vault / base_path).is_dir(), "folders": out}
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("vault")
     parser.add_argument("--limit", type=int, default=8)
+    parser.add_argument("--kinds", default="", help="설교 구분(쉼표로) — 구분마다 넣을 폴더를 제안한다")
+    parser.add_argument("--base", default="", help="구분별 폴더를 둘 설교 폴더(볼트 안 경로). 비우면 설교 폴더 1순위")
     args = parser.parse_args(argv[1:])
 
     vault = Path(args.vault).expanduser()
@@ -199,6 +268,9 @@ def main(argv: list[str]) -> int:
         "sermon_templates": template_scan.get("sermon_templates") or [],
         "obsidian_settings": template_scan.get("obsidian_settings") or {},
     }
+    kinds = [k.strip() for k in args.kinds.split(",") if k.strip()]
+    if kinds:
+        result["kind_folders"] = kind_folders(vault, folders, result["sermon_folders"], kinds, args.base)
     if not result["sermon_folders"]:
         result["note_sermon"] = "설교 관련 폴더를 찾지 못했습니다. 새로 만들 폴더 이름을 여쭤보세요."
     if not result["fragment_folders"]:

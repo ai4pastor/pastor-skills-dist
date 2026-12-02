@@ -34,6 +34,124 @@ DATE_PATTERNS = [
 ]
 
 
+# 원고 앞부분에 적힌 날짜 — 「2026년 1월 4일」 · 「2026. 1. 4」 · 「2026-01-04」 · 「2026/1/4」.
+# 두 자리 연도(26.1.4)는 구절·번호와 헷갈려 읽지 않는다.
+TEXT_DATE_RE = re.compile(
+    r"(?<!\d)(?P<y>(?:19|20)\d{2})\s*(?:년|[.\-/])\s*(?P<m>\d{1,2})\s*(?:월|[.\-/])\s*(?P<d>\d{1,2})(?!\d)")
+TEXT_DATE_HEAD_LINES = 15
+TEXT_DATE_HEAD_CHARS = 800
+# 문서 첫 줄에서 제목이 아닌 줄 — 파워포인트 읽기의 「슬라이드 1」 머리, 표 테두리
+SLIDE_HEADING_RE = re.compile(r"^(?:슬라이드|slide)\s*\d+$", re.IGNORECASE)
+TABLE_RULE_RE = re.compile(r"^[|\s:\-+=]+$")
+TITLE_MAX_CHARS = 60
+
+
+def split_date(stem: str) -> dict[str, str]:
+    """파일 이름에서 날짜를 떼어 낸다 — 노트 이름(extract_meta)과 원고 분석(guess_naming)이 같은 규칙을 쓴다.
+
+    돌려주는 것: date(YYYY-MM-DD, 없으면 ""), rest(날짜를 뗀 나머지), raw(이름에 적힌 날짜 글자),
+    position(front 앞 / back 끝 / ""), sep(날짜 바로 뒤 구분 글자 — 앞 날짜일 때).
+    """
+    for pat in DATE_PATTERNS:
+        m = pat.match(stem)
+        if not m:
+            continue
+        normalized = normalize_date(m.group("date"))
+        if not normalized:
+            # 날짜 꼴이지만 값이 안 되는 숫자("1004-2-3")면 제목을 깎지 않는다.
+            continue
+        position = "back" if m.start("date") > 0 else "front"
+        sep = stem[m.end("date"):m.end("date") + 1] if position == "front" else ""
+        return {"date": normalized, "rest": m.group("rest"), "raw": m.group("date"),
+                "position": position, "sep": sep}
+    return {"date": "", "rest": stem, "raw": "", "position": "", "sep": ""}
+
+
+def date_form(raw: str, position: str = "front") -> str:
+    """이름에 적힌 날짜의 꼴 — YYMMDD · YYYYMMDD · YYYY-MM-DD · YYYY.M.D … (끝에 붙으면 「(끝)」)."""
+    if not raw:
+        return ""
+    if re.fullmatch(r"\d{6}", raw):
+        form = "YYMMDD"
+    elif re.fullmatch(r"\d{8}", raw):
+        form = "YYYYMMDD"
+    else:
+        sep = "." if "." in raw else "-"
+        parts = re.split(r"[-.]", raw)
+        padded = len(parts) == 3 and len(parts[1]) == 2 and len(parts[2]) == 2
+        form = sep.join(["YYYY", "MM" if padded else "M", "DD" if padded else "D"])
+    return form + (" (끝)" if position == "back" else "")
+
+
+def text_date(text: str) -> str:
+    """원고 앞부분(첫 15줄 · 800자 안)에 적힌 날짜. 없으면 빈 문자열."""
+    lines = [line for line in (text or "").splitlines() if line.strip()][:TEXT_DATE_HEAD_LINES]
+    head = "\n".join(lines)[:TEXT_DATE_HEAD_CHARS]
+    for m in TEXT_DATE_RE.finditer(head):
+        year, month, day = int(m.group("y")), int(m.group("m")), int(m.group("d"))
+        if 1 <= month <= 12 and 1 <= day <= 31:
+            return f"{year:04d}-{month:02d}-{day:02d}"
+    return ""
+
+
+def file_date(path: Path) -> str:
+    """파일 날짜 — 마지막으로 저장한 날(수정 시각). 읽을 수 없으면 빈 문자열."""
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d")
+    except (OSError, ValueError, OverflowError):
+        return ""
+
+
+def fallback_date(path: Path, text: str, mode: str) -> str:
+    """이름에 날짜가 없을 때 — mode: file(파일 날짜) / text(원고 앞부분 날짜) / ""(날짜 없이)."""
+    if mode == "file":
+        return file_date(path)
+    if mode == "text":
+        return text_date(text)
+    return ""
+
+
+def name_date(date: str) -> str:
+    """노트 이름 자리 {yymmdd} — 날짜가 없으면 비운다(「undated_」를 이름에 넣지 않는다)."""
+    return compact_date(date) if date else ""
+
+
+def document_title(text: str, fallback: str = "") -> str:
+    """문서의 제목줄 — 첫 번째 뜻 있는 줄.
+
+    마크다운 머리말의 title, 「슬라이드 1」 같은 파워포인트 읽기 머리, 표 테두리(| --- |)는 건너뛰고,
+    표 칸 경계(|)·제목 기호(#)·인용 기호(>)는 떼어 낸다. 너무 길면 60자 안에서 낱말 단위로 자른다.
+    """
+    lines = (text or "").splitlines()
+    if lines and lines[0].strip() == "---":
+        for idx, line in enumerate(lines[1:], 1):
+            if line.strip() == "---":
+                for head in lines[1:idx]:
+                    m = re.match(r"\s*title\s*:\s*(.+?)\s*$", head)
+                    if m:
+                        value = sanitize_title(m.group(1).strip("'\""), "")
+                        if value:
+                            return value[:TITLE_MAX_CHARS]
+                lines = lines[idx + 1:]
+                break
+    for line in lines:
+        raw = line.strip()
+        if not raw or TABLE_RULE_RE.match(raw):
+            continue
+        cleaned = raw.strip("|").strip()
+        cleaned = re.sub(r"^#+\s*", "", cleaned)
+        cleaned = re.sub(r"^>\s*", "", cleaned)
+        cleaned = re.sub(r"\s*\|\s*", " ", cleaned)
+        cleaned = sanitize_title(cleaned, "")
+        if len(cleaned) < 2 or SLIDE_HEADING_RE.match(cleaned):
+            continue
+        if len(cleaned) > TITLE_MAX_CHARS:
+            cut = cleaned[:TITLE_MAX_CHARS]
+            cleaned = cut.rsplit(" ", 1)[0] if " " in cut[20:] else cut
+        return cleaned
+    return fallback
+
+
 def normalize_date(raw: str) -> str:
     raw = raw.strip().replace(".", "-")
     if re.fullmatch(r"\d{6}", raw):
@@ -123,7 +241,9 @@ def resolve_sermon_kind(path: Path, target: str, config: dict[str, Any]) -> str:
     for key, value in sorted(by_key.items(), key=lambda kv: -len(kv[0])):
         if key and key in stem_key:
             return value
-    return ""
+    # 단서가 하나도 없으면 목사님이 정한 기본 구분(예: 주일 설교만 모아 둔 폴더) — 없으면 빈 값.
+    default = compare_key(str(kinds.get("default_kind") or ""))
+    return by_key.get(default, "") if default else ""
 
 
 def parse_filename(path: Path, config: dict[str, Any] | None = None) -> dict[str, str]:
@@ -145,17 +265,8 @@ def parse_filename(path: Path, config: dict[str, Any] | None = None) -> dict[str
     date = ""
     rest = stem
     if naming.get("date_from_filename", True):
-        for pat in DATE_PATTERNS:
-            m = pat.match(stem)
-            if not m:
-                continue
-            normalized = normalize_date(m.group("date"))
-            if not normalized:
-                # 날짜 꼴이지만 값이 안 되는 숫자("1004-2-3")면 제목을 깎지 않는다.
-                continue
-            date = normalized
-            rest = m.group("rest")
-            break
+        split = split_date(stem)
+        date, rest = split["date"], split["rest"]
 
     target = ""
     title = rest
@@ -174,11 +285,21 @@ def parse_filename(path: Path, config: dict[str, Any] | None = None) -> dict[str
 
 
 def first_nonempty_line(text: str) -> str:
-    for line in text.splitlines():
-        cleaned = sanitize_title(re.sub(r"^#+\s*", "", line.strip()))
-        if cleaned:
-            return cleaned
-    return "untitled"
+    """파일 이름에 제목이 없을 때 쓰는 원고 첫 줄 — 표 테두리·슬라이드 머리는 건너뛴다."""
+    return document_title(text, "untitled")
+
+
+def resolve_label(kind: str, target: str, config: dict[str, Any]) -> str:
+    """노트 이름 자리 {label} — 구분마다 정한 표시 글자.
+
+    순서: sermon_kinds.label_by_kind[구분] → 구분 이름 → (구분을 모를 때) 원고에 적힌 표시 그대로.
+    원고 표시가 대·대예배·주일설교로 제각각이어도 같은 구분이면 노트 이름은 한 글자로 맞춰진다.
+    """
+    if kind:
+        labels = {compare_key(k): str(v).strip()
+                  for k, v in ((config.get("sermon_kinds") or {}).get("label_by_kind") or {}).items()}
+        return labels.get(compare_key(kind)) or kind
+    return target or ""
 
 
 def build_sermon_id(meta: dict[str, str], main_passage: str) -> str:
@@ -195,25 +316,35 @@ def bible_enabled(config: dict[str, Any]) -> bool:
 def material_meta(path: Path, text: str, config: dict[str, Any]) -> dict[str, Any]:
     """자료(설교가 아닌 외부 문서)의 메타 — 설교 규칙(구분 표시·본문)은 쓰지 않는다.
 
-    제목은 파일 이름(앞의 날짜는 떼어 날짜로)에서, 없으면 본문 첫 줄에서 온다.
+    제목은 materials.title_source 에 따라 파일 이름(앞뒤 날짜는 떼어 날짜로) 또는 문서 첫 줄(제목줄)에서 온다.
+    어느 쪽이든 비면 다른 쪽으로 채운다. 이름에 날짜가 없으면 materials.date_fallback(파일 날짜 / 문서 안 날짜).
     """
+    materials = config.get("materials") or {}
     no_markers = {**config, "naming": {**config.get("naming", {}), "target_markers": [],
                                        "target_from_folder": False}}
     meta = parse_filename(path, no_markers)
-    title = meta["title"] if meta["title"] and meta["title"] != "untitled" else first_nonempty_line(text)
+    from_name = meta["title"] if meta["title"] and meta["title"] != "untitled" else ""
+    if materials.get("title_source", "filename") == "text":
+        title = document_title(text) or from_name or "untitled"
+    else:
+        title = from_name or first_nonempty_line(text)
     bible = extract_bible_refs(text, config) if bible_enabled(config) else []
-    date = meta.get("date", "")
+    name_date_value = meta.get("date", "")
+    date = name_date_value or fallback_date(path, text, str(materials.get("date_fallback") or ""))
     return {
         "source_path": str(path),
         "source_name": path.name,
         "date": date,
-        "yymmdd": compact_date(date),
+        "date_source": "filename" if name_date_value else (str(materials.get("date_fallback") or "") if date else ""),
+        "yymmdd": name_date(date),
         "target": "",
         "sermon_kind": "",
+        "label": "",
         "title": title,
         "main_passage": "",
         # 이어서 정리(--resume)가 같은 자료를 알아보는 열쇠 — 설교의 sermon_id 와 같은 자리를 쓴다.
-        "sermon_id": sanitize_title(f"{compact_date(date)}_{title[:40]}_{path.suffix.lower().lstrip('.')}"),
+        # 파일 이름에 적힌 날짜만 쓴다(파일 날짜는 다시 저장하면 바뀐다).
+        "sermon_id": sanitize_title(f"{compact_date(name_date_value)}_{title[:40]}_{path.suffix.lower().lstrip('.')}"),
         "bible_refs": bible,
         "extracted_at": datetime.now().isoformat(timespec="minutes"),
     }
@@ -226,14 +357,21 @@ def extract_meta(path: Path, text: str, config: dict[str, Any]) -> dict[str, Any
     bible = extract_bible_refs(text, config) if bible_enabled(config) else []
     ok_refs = [r for r in bible if r.get("status") == "ok"]
     main_passage = ok_refs[0]["normalized"] if ok_refs else ""
+    # sermon_id 는 파일 이름에 적힌 날짜로만 만든다 — 파일 날짜는 다시 저장하면 바뀌어 같은 원고를 못 알아본다.
     sermon_id = build_sermon_id(meta, main_passage)
+    mode = str(config.get("naming", {}).get("date_fallback") or "")
+    date = meta.get("date", "") or fallback_date(path, text, mode)
+    target = meta.get("target", "")
+    sermon_kind = resolve_sermon_kind(path, target, config)
     return {
         "source_path": str(path),
         "source_name": path.name,
-        "date": meta.get("date", ""),
-        "yymmdd": compact_date(meta.get("date", "")),
-        "target": meta.get("target", ""),
-        "sermon_kind": resolve_sermon_kind(path, meta.get("target", ""), config),
+        "date": date,
+        "date_source": "filename" if meta.get("date") else (mode if date else ""),
+        "yymmdd": name_date(date),
+        "target": target,
+        "sermon_kind": sermon_kind,
+        "label": resolve_label(sermon_kind, target, config),
         "title": meta.get("title", "untitled"),
         "main_passage": main_passage,
         "sermon_id": sermon_id,

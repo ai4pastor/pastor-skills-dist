@@ -5,6 +5,10 @@ description: 목회자의 기존 설교 파일(한글 .hwp/.hwpx · 워드 .docx
 
 # pastor-sermon-import
 
+> **목사님께 보이는 글은 첫 줄부터 모두 한국어로 쓴다.** 도구를 부르기 전후의 짧은 진행 설명까지 한국어다 —
+> 예) 「설정 파일이 아직 없어 첫 설정을 시작하겠습니다.」(✗ "Config doesn't exist → first setup.")
+> 파일 경로 · 명령 · 설정 이름만 원문 그대로 둔다.
+
 목사님이 가진 설교 원고를 자기 Obsidian vault에 맞게 정리하는 스킬이다.
 한 편마다 메인 설교 노트 1개 + 의미 단위로 나눈 설교 조각 노트 N개가 **같은 틀**로 분류·연결된다.
 
@@ -33,7 +37,8 @@ description: 목회자의 기존 설교 파일(한글 .hwp/.hwpx · 워드 .docx
    - `python3 scripts/find_sources.py --vaults` / `python3 scripts/find_sources.py` — 볼트와 **설교 원고 폴더**(클라우드 포함) 후보
    - `python3 scripts/suggest_folders.py "{볼트}"` — 저장 폴더·분류 정본·설교 템플릿 후보
    - `python3 scripts/find_word_template.py "{볼트}"` — 템플릿 폴더·900번대 세팅 폴더에서 분류 정본 찾기
-   - `python3 scripts/guess_naming.py "{설교 폴더}"` — 설교 구분·날짜·파일명 규칙 추론
+   - `python3 scripts/guess_naming.py "{설교 폴더}"` — 설교 구분·날짜·파일명 규칙 추론(이름 꼴 묶음 · 설교 아닌 파일 ·
+     날짜 없는 원고 · 노트 이름 예시 — `--labels` · `--date-fallback` · `--default-kind` 로 다시)
    - `python3 scripts/scan_inputs.py "{설교 폴더}"` → `ask_install` 이 있으면 그 문구로 한 번 여쭙고 승인 뒤 `python3 scripts/ensure_tools.py --install {형식}`
    - **분류 노트**가 있으면 `python3 scripts/parse_word_source.py "{노트 경로}" --sermon-only` — 설교용 값과 함께
      **`d_axis`(D축이 Doctrine 인지 Discipline 인지)**를 돌려준다. 그 노트는 수정하지 않는다.

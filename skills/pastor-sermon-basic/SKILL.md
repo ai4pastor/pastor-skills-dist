@@ -33,6 +33,7 @@ description: 설교 파일(한글 .hwp/.hwpx · 워드 .docx · PDF · .md/.txt 
    그것만으로 「보여 드렸다」고 치지 않는다. 파일 이름·성경 약어·숫자는 스크립트 출력에서 글자 그대로 옮긴다.
 8. **분류표·템플릿 노트는 스크립트로만 읽는다.** `cat`·`head`·Read 로 열거나 출력하지 않는다 — WORD 생성기 템플릿에는
    OpenAI 키가 들어 있다(`find_word_template.py` 의 `do_not_open`). 스크립트가 값을 못 읽으면 목사님께 여쭙는다.
+9. **스크립트는 실행만 하고 소스는 열지 않는다.** `scripts/*.py` 를 `cat`·`sed`·`grep`·Read 로 읽어 검토 기준·제목 길이 같은 규칙을 미리 맞추려 하지 않는다 — 규칙은 `prompts/` 문서에 있고, 걸리는 것은 `review` 출력의 `message`·`fix` 가 알려 준다(소스를 읽으면 시간과 토큰이 크게 늘어난다).
 
 ## 명령: `/pastor-sermon-basic [설교 파일 또는 폴더]`
 

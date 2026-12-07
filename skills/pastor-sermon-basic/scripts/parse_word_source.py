@@ -5,8 +5,18 @@
     python3 scripts/parse_word_source.py "{노트}" --prefix world=🌍 --prefix doctrine=✝
     python3 scripts/parse_word_source.py "{노트}" --generic
     python3 scripts/parse_word_source.py --explain
+    python3 scripts/parse_word_source.py "{대시보드}" --fill-config "{config}"                  # 미리보기
+    python3 scripts/parse_word_source.py "{대시보드}" --fill-config "{config}" --approve WRITE  # 설정에 넣기
 
-읽기 전용이다. 목사님 노트를 고치지 않는다.
+읽기 전용이다. 목사님 노트를 고치지 않는다(`--fill-config --approve WRITE` 는 스킬 설정 파일만 고친다).
+
+분류의 기준은 목사님 볼트의 WORD 속성값 대시보드다. `--fill-config` 는 대시보드의 값 **전체**를
+**글자 그대로**(📩·🏷️·🔖·📝 표지까지) 설정의 허용 목록에 넣는다 — 그래야 노트의 분류 링크가
+대시보드·값 노트와 같은 링크가 되어 모두 이어진다. 설교용으로 좁히는 것(`--sermon-only`)은
+추천일 뿐 허용 목록을 줄이지 않는다(자료 정리는 같은 목록 전체에서 고른다).
+
+WORD 생성기의 전자동 템플릿(`const ALLOWED_WORLD = [...]`)만 있으면 그 배열을 읽고, 템플릿 코드가
+노트에 쓰는 표지를 붙인다. 템플릿에는 OpenAI 키가 들어 있다 — 이 스크립트는 노트 내용을 출력하지 않는다.
 
 파싱 계약 (기본 접두어)
     World 소분류   [[📩 201 청소년부 설교]]
@@ -27,12 +37,13 @@ from __future__ import annotations
 from pathlib import Path
 import argparse
 import json
+import os
 import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from note_utils import nfc, strip_vs  # noqa: E402
+from note_utils import compare_key, has_secret, nfc, strip_vs, value_key  # noqa: E402
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")  # 윈도우에서 파이프로 실행돼도 한글·기호를 출력 (cp949 함정)
@@ -99,6 +110,68 @@ def parse_generic(text: str) -> dict:
             "note": "접두어 매칭이 0건입니다. 각 묶음이 어느 축(World/Outcome/Route/Doctrine)인지 확인이 필요합니다."}
 
 
+ALLOWED_ARRAY = re.compile(r"\bconst\s+ALLOWED_(WORLD|OUTCOME|DOCTRINE|ROUTE)\s*=\s*\[(?P<body>.*?)\]\s*;", re.DOTALL)
+ARRAY_ITEM = re.compile(r"\"((?:[^\"\\\n]|\\.)*)\"|'((?:[^'\\\n]|\\.)*)'")
+TEMPLATE_WRITE_PREFIX = re.compile(r"`\[\[([^`$\]]{1,4})\$\{")
+ARRAY_AXIS = {"WORLD": "world", "OUTCOME": "outcome", "DOCTRINE": "doctrine", "ROUTE": "route"}
+
+
+def is_template(text: str) -> bool:
+    return bool(ALLOWED_ARRAY.search(text))
+
+
+def template_prefixes(text: str, prefixes: dict[str, str]) -> dict[str, str]:
+    """템플릿 코드가 노트에 쓰는 표지 글자(`[[📩 ${…}]]` 의 「📩 」) — 글자 그대로 써야 값 노트와 이어진다."""
+    out = dict(prefixes)
+    for m in TEMPLATE_WRITE_PREFIX.finditer(text):
+        written = m.group(1)
+        for axis in AXES:
+            if strip_vs(written).strip() and strip_vs(written).strip() == strip_vs(prefixes[axis]).strip():
+                out[axis] = written
+    return out
+
+
+def parse_template(text: str, prefixes: dict[str, str]) -> dict:
+    """WORD 생성기 전자동 템플릿의 허용 목록 배열을 읽는다 — 값 앞에 템플릿이 쓰는 표지를 붙인다."""
+    text = nfc(text)
+    marks = template_prefixes(text, prefixes)
+    axes: dict[str, dict] = {}
+    for m in ALLOWED_ARRAY.finditer(text):
+        axis = ARRAY_AXIS[m.group(1)]
+        mark = marks[axis]
+        values: dict[str, None] = {}
+        for item in ARRAY_ITEM.finditer(m.group("body")):
+            raw = nfc(item.group(1) if item.group(1) is not None else item.group(2) or "").strip()
+            if not raw:
+                continue
+            value = raw if strip_vs(raw).startswith(strip_vs(mark).strip()) else f"{mark}{raw}"
+            values.setdefault(value, None)
+        if values:
+            axes[axis] = {"prefix": mark, "heading": f"ALLOWED_{m.group(1)}", "values": list(values)}
+    if "route" not in axes:
+        route = find_values(text, prefixes["route"])
+        if route:
+            axes["route"] = {"prefix": prefixes["route"], "heading": "(템플릿 코드)", "values": route}
+    if "route" in axes:
+        axes["route"]["scalar"] = True
+    if "world" in axes:
+        axes["world"]["major_prefix"] = prefixes["world_major"]
+        axes["world"]["groups"] = [{"major": "", "values": axes["world"]["values"]}]
+        axes["world"]["major_values"] = []
+    if "doctrine" in axes:
+        axes["doctrine"]["groups"] = []
+    missing = [a for a in AXES if a not in axes or not axes[a].get("values")]
+    return {
+        "mode": "prefix",
+        "source_kind": "template",
+        "axes": axes,
+        "missing_axes": missing,
+        "counts": {a: len(axes.get(a, {}).get("values", [])) for a in AXES},
+        "note_template": ("WORD 템플릿에서 값을 읽었습니다(템플릿이 노트에 쓰는 표지를 붙임). 볼트에 WORD 속성값 "
+                          "대시보드가 있으면 그 노트를 기준으로 다시 읽어 주세요."),
+    }
+
+
 def parse(text: str, prefixes: dict[str, str], doctrine_heading: str | None = None) -> dict:
     text = nfc(text)
     axes: dict[str, dict] = {}
@@ -146,6 +219,7 @@ def parse(text: str, prefixes: dict[str, str], doctrine_heading: str | None = No
     missing = [a for a in AXES if a not in axes or not axes[a].get("values")]
     return {
         "mode": "prefix",
+        "source_kind": "dashboard",
         "axes": axes,
         "missing_axes": missing,
         "counts": {a: len(axes.get(a, {}).get("values", [])) for a in AXES},
@@ -289,6 +363,128 @@ def material_subset(parsed: dict) -> dict:
     }
 
 
+def _respell(value: str, allowed: list[str]) -> str | None:
+    """설정에 적힌 값을 분류표의 글자 그대로 — 표지가 빠졌거나 변이 선택자가 다르면 바로잡는다."""
+    if value in allowed:
+        return value
+    same = [v for v in allowed if value_key(v) == value_key(value)]
+    return same[0] if len(same) == 1 else None
+
+
+def fill_config(config_path: Path, parsed: dict, note_path: Path, d_info: dict, approve: bool) -> dict:
+    """분류표의 값 전체를 글자 그대로 설정의 허용 목록에 넣는다(미리보기 → --approve WRITE).
+
+    설교용으로 좁힌 목록·표지 없는 값(1.8.1 설정)도 여기서 대시보드 전체로 바로잡는다. 설정에서
+    값을 가리키는 곳(구분별 World · 조각 World · 자료 Route)도 같은 글자로 맞춘다.
+    """
+    try:
+        cfg = json.loads(config_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"error": f"설정 파일이 없습니다: {config_path} — 설정을 먼저 저장한 뒤 다시 실행합니다"}
+    except ValueError as exc:
+        return {"error": f"설정 파일을 읽지 못했습니다: {exc}"}
+    if parsed.get("mode") != "prefix":
+        return {"error": "분류표에서 축을 읽지 못했습니다 — --explain 으로 찾는 모양을 안내합니다"}
+    axes = parsed.get("axes") or {}
+    cls = cfg.setdefault("classification", {})
+    lists = {axis: list((axes.get(axis) or {}).get("values") or []) for axis in AXES}
+
+    changes: dict[str, dict] = {}
+    for axis in AXES:
+        key = f"{axis}_values"
+        old = [str(v) for v in cls.get(key) or []]
+        new = lists[axis]
+        if not new:
+            changes[axis] = {"before": len(old), "after": len(old), "kept": True,
+                             "note": "분류표에 이 축이 없어 지금 설정 값을 그대로 둡니다"}
+            continue
+        new_keys = {value_key(v) for v in new}
+        old_keys = {value_key(o) for o in old}
+        respelled = [(o, _respell(o, new)) for o in old if o not in new and value_key(o) in new_keys]
+        outside = [o for o in old if value_key(o) not in new_keys]
+        changes[axis] = {
+            "before": len(old), "after": len(new), "same": old == new,
+            "added": sum(1 for v in new if value_key(v) not in old_keys),
+            "respelled": len(respelled),
+            "respelled_examples": [f"{o} → {n}" for o, n in respelled if n][:3],
+            "outside_dashboard": outside[:10], "outside_count": len(outside),
+        }
+
+    refs: list[dict] = []
+
+    def fix_ref(field: str, value: object, axis: str) -> object:
+        text = str(value or "").strip()
+        if not text or not lists[axis]:
+            return value
+        fixed = _respell(text, lists[axis])
+        if fixed is None:
+            refs.append({"field": field, "value": text, "status": "not_found",
+                         "note": f"설정의 「{text}」가 분류표에 없습니다 — 분류표 값 중에서 다시 고릅니다"})
+            return value
+        if fixed != text:
+            refs.append({"field": field, "before": text, "after": fixed, "status": "respelled"})
+        return fixed
+
+    planned = json.loads(json.dumps(cfg))  # 고칠 모양을 미리 만든다(승인 전에는 쓰지 않는다)
+    pcls = planned.setdefault("classification", {})
+    for axis in AXES:
+        if lists[axis]:
+            pcls[f"{axis}_values"] = lists[axis]
+    pcls["use_word"] = True
+    pcls["route_scalar"] = True
+    pcls["single_world"] = True
+    pcls["wrap_values_in_wikilink"] = True
+    pcls["fragment_word"] = pcls.get("fragment_word") or "full"
+    pcls["preset"] = ""
+    vault = str((planned.get("vault") or {}).get("path") or "").strip()
+    try:
+        source_note = str(note_path.expanduser().resolve().relative_to(Path(vault).expanduser().resolve())) \
+            if vault else str(note_path)
+    except ValueError:
+        source_note = str(note_path)
+    pcls["source_note"] = source_note.replace("\\", "/")
+    if d_info.get("d_axis"):
+        pcls["d_axis"] = d_info["d_axis"]
+        pcls["d_label"] = d_info.get("d_label") or pcls.get("d_label", "")
+    pcls["fragment_world"] = fix_ref("classification.fragment_world", pcls.get("fragment_world"), "world")
+    kinds = planned.get("sermon_kinds") or {}
+    for kind, value in list((kinds.get("world_by_kind") or {}).items()):
+        kinds["world_by_kind"][kind] = fix_ref(f"sermon_kinds.world_by_kind.{kind}", value, "world")
+    materials = planned.get("materials") or {}
+    if materials:
+        materials["fragment_world"] = fix_ref("materials.fragment_world", materials.get("fragment_world"), "world")
+        materials["route"] = fix_ref("materials.route", materials.get("route"), "route")
+
+    counts = " · ".join(f"{label} {len(lists[a]) if lists[a] else changes[a]['before']}"
+                        for a, label in (("world", "World"), ("outcome", "Outcome"),
+                                         ("route", "Route"), ("doctrine", "D")))
+    before = " · ".join(f"{label} {changes[a]['before']}"
+                        for a, label in (("world", "World"), ("outcome", "Outcome"),
+                                         ("route", "Route"), ("doctrine", "D")))
+    unchanged = all(changes[a].get("same") or changes[a].get("kept") for a in AXES) and \
+        cls.get("source_note") == pcls["source_note"] and not any(r["status"] == "respelled" for r in refs)
+    report: dict = {
+        "config": str(config_path),
+        "source_note": pcls["source_note"],
+        "status": "unchanged" if unchanged else ("written" if approve else "preview"),
+        "summary": (f"분류표 「{note_path.stem}」 전체를 글자 그대로 씁니다 — {counts}"
+                    + ("" if unchanged else f" (지금 설정: {before})")),
+        "changes": changes,
+        "refs": refs,
+        "d_axis": pcls.get("d_axis", ""),
+        "d_label": pcls.get("d_label", ""),
+    }
+    if any(r["status"] == "not_found" for r in refs):
+        report["ask"] = [r["note"] for r in refs if r["status"] == "not_found"]
+    if approve and not unchanged:
+        tmp = config_path.with_name(config_path.name + ".tmp")
+        tmp.write_text(json.dumps(planned, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, config_path)
+    elif not approve and not unchanged:
+        report["next"] = "보여 드리고 승인받은 뒤 같은 명령에 --approve WRITE 를 붙여 설정에 넣습니다"
+    return report
+
+
 EXPLAIN = """스킬이 분류 노트에서 찾는 모양
 
     World 소분류   [[📩 201 청소년부 설교]]     (접두어 "📩 ")
@@ -317,6 +513,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--material", action="store_true",
                         help="자료 정리에 쓰이는 추천(Route 「입력」)을 함께 계산")
     parser.add_argument("--explain", action="store_true", help="파싱 계약을 출력")
+    parser.add_argument("--fill-config", default="", metavar="CONFIG",
+                        help="분류표 값 전체를 글자 그대로 설정 허용 목록에 넣는다(기본은 미리보기)")
+    parser.add_argument("--approve", default="", help="--fill-config 를 실제로 쓰려면 WRITE")
     args = parser.parse_args(argv[1:])
 
     if args.explain:
@@ -340,7 +539,17 @@ def main(argv: list[str]) -> int:
         return 1
     text = path.read_text(encoding="utf-8", errors="ignore")
 
-    result = parse_generic(text) if args.generic else parse(text, prefixes, args.doctrine_heading)
+    if args.generic:
+        result = parse_generic(text)
+    elif is_template(text):
+        # WORD 생성기 전자동 템플릿 — 허용 목록 배열에서 읽는다(키 줄은 읽지도 출력하지도 않는다).
+        result = parse_template(text, prefixes)
+    else:
+        result = parse(text, prefixes, args.doctrine_heading)
+    if has_secret(text):
+        result["has_secret"] = True
+        result["secret_note"] = ("이 노트에는 API 키 같은 비밀 값이 들어 있습니다 — 화면에 열거나 출력하지 않습니다"
+                                 "(cat·head·Read 금지). 분류값은 이 스크립트 출력만 씁니다.")
     if not args.generic and len(result["missing_axes"]) == len(AXES):
         result = parse_generic(text)
         result["note"] = "접두어 매칭이 0건이라 일반 모드로 다시 읽었습니다. " + result.get("note", "")
@@ -363,6 +572,15 @@ def main(argv: list[str]) -> int:
                 break
     result["d_axis"] = d_info
     result["source_note"] = path.name
+    if args.fill_config:
+        report = fill_config(Path(args.fill_config).expanduser(), result, path, d_info,
+                             approve=(args.approve == "WRITE"))
+        report["counts"] = result.get("counts", {})
+        report["source_kind"] = result.get("source_kind", "")
+        if result.get("note_template"):
+            report["note_template"] = result["note_template"]
+        print(json.dumps({"fill_config": report}, ensure_ascii=False, indent=2))
+        return 1 if report.get("error") else 0
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

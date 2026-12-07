@@ -277,18 +277,26 @@ frontmatter 필드 이름·순서를 알 수 있으므로 그 순서에 맞춰 �
 
 ## STEP 7. 분류(WORD)를 쓰시나요?
 
-`suggest_folders.py` 가 이미 `word_notes`(분류 정본 후보)와 `sermon_templates` 를 찾아 두었다. 비어 있으면 한 번 더 찾아본다 —
-정본은 보통 템플릿 폴더나 900번대 세팅 폴더에 있다.
+분류의 기준은 목사님 볼트의 **WORD 속성값 대시보드**다. 대시보드의 값을 **글자 그대로**(📩·🏷️·🔖·📝 표지까지) 쓰면
+노트의 분류가 대시보드·값 노트와 같은 링크가 되어 모두 이어진다.
+
+`suggest_folders.py` 의 `word_notes` 가 비었거나 1번이 템플릿이면 한 번 더 찾는다 — 볼트 어디든(인박스·910 PKM·템플릿 폴더) 본다:
 
 ```bash
 python3 scripts/find_word_template.py "{볼트}"
 ```
 
+- 1번 후보는 출력의 `recommended` 다(대시보드가 있으면 늘 대시보드). `kind: template`(전자동 템플릿)은 대시보드가 없을 때만 쓴다.
+- **분류표·템플릿 노트는 열지 않는다** — `cat`·`head`·Read 로 내용을 보거나 출력하지 않는다. WORD 생성기 템플릿에는
+  OpenAI 키가 들어 있다(`has_secret` · `do_not_open`) — 화면을 공유하고 계시면 키가 그대로 보인다. 값은 아래 스크립트 출력만 쓰고,
+  스크립트가 값을 못 읽으면 노트를 직접 뜯지 말고 목사님께 여쭙는다.
+- `value_notes.folders` 가 있으면 「값 노트 {count}개가 「{path}」에 있어, 노트의 분류가 그 노트들로 바로 이어집니다」라고 한 줄 알린다.
+
 ```text
 분류를 정리해 두신 노트를 찾았습니다.
 
-  1) {word_notes[0].path}
-     ({matched_axes 를 "World N개 · Outcome N개 · Route N개 · Doctrine N개" 로})
+  1) {recommended}
+     ({matched_axes 를 "World N개 · Outcome N개 · Route N개 · D N개" 로})
   2) 강의 표준 분류표를 쓰겠습니다
   3) 분류는 쓰지 않겠습니다
 
@@ -298,24 +306,30 @@ python3 scripts/find_word_template.py "{볼트}"
 ### 1번 — 목사님 분류표를 쓴다
 
 ```bash
-python3 scripts/parse_word_source.py "{볼트}/{후보 경로}" --sermon-only
+python3 scripts/parse_word_source.py "{볼트}/{recommended}" --sermon-only
 ```
 
-`sermon_subset` 만 확인한다. **설교 임포트에 분류 전체가 필요하지는 않다.**
+**허용 목록은 분류표 전체다.** 설교 정리와 자료 정리가 같은 목록을 함께 쓴다 — 자료 정리는 자료 내용에 맞는 영역을 전체에서 고른다.
+`sermon_subset` 은 설교에 붙일 값을 **권하는** 데만 쓴다(목록을 줄이지 않는다).
 
 ```text
-설교에 쓸 값만 골랐습니다.
+분류표 전체를 그대로 씁니다 — World {counts.world} · Outcome {counts.outcome} · Route {counts.route} · D {counts.doctrine}
+(대시보드의 글자 그대로라 노트의 분류가 대시보드·값 노트와 이어집니다)
 
-  설교 분류(World)   {sermon_subset.world.values}
-  활용 목적(Outcome) {sermon_subset.outcome.recommended}
-  진행 단계(Route)   {sermon_subset.route.recommended}
-  신학 주제(Doctrine) {sermon_subset.doctrine.count}개 전체를 후보로 둡니다
+설교에는 이렇게 붙입니다.
+  설교 분류(World)    {sermon_subset.world.values 에서 구분마다 — 예) 주일대예배 → 📩 203 대예배 설교}
+  조각 분류(World)    {sermon_subset.world.fragment_candidate}
+  활용 목적(Outcome)  {sermon_subset.outcome.recommended}
+  진행 단계(Route)    {sermon_subset.route.recommended}
+  신학 주제(D)        설교마다 분류표 전체에서 3~6개
 
 맞습니까?
 ```
 
 그다음 `sermon_subset.ask` 의 문구를 **순서대로** 여쭤본다. 그중 Route 질문이 핵심이다 — 설교는 이미 설교하신 완성 원고이므로
 `완료` 성격 값을 기본으로 권한다. 못 읽은 축이 있으면 `--explain` 으로 찾는 모양을 안내한다. **그 노트는 수정하지 않는다.**
+`source_kind: template` 이면 「대시보드를 찾지 못해 템플릿에서 값을 읽었습니다 — WORD 생성기로 만든 대시보드를 볼트에 넣으시면
+그 노트를 기준으로 삼습니다」를 함께 알린다.
 
 **D축 확인 (한 줄)** — 출력의 `d_axis` 를 그대로 알려 드리고 확인만 받는다:
 
@@ -342,9 +356,9 @@ python3 scripts/parse_word_source.py "{볼트}/{후보 경로}" --sermon-only
 
 STEP 3 에서 정한 구분마다 어떤 World 값을 붙일지 확인한다 → `sermon_kinds.world_by_kind`.
 프리셋이면 `axes.world.kind_hint` 를 제안값으로 쓴다(예: `새벽기도회` → `📩 203 대예배 설교`).
-목사님 분류표면 `sermon_subset.world.values` 중에서 고르게 한다.
+목사님 분류표면 `sermon_subset.world.values` 중에서 고르게 한다. 값은 표지까지 출력의 글자 그대로 적는다.
 
-아래는 **함께 켜고 따로 묻지 않는다**:
+아래는 **함께 켜고 따로 묻지 않는다**(목사님 분류표면 STEP 8 의 `--fill-config` 가 넣는다):
 
 ```json
 "use_word": true,
@@ -383,7 +397,8 @@ STEP 3 에서 정한 구분마다 어떤 World 값을 붙일지 확인한다 →
   볼트           {vault}
   설교 노트       {구분마다 폴더: 330. 대예배 · 340. 새벽기도회(새로) · 310. 청소년부 / 한 폴더: …}   속성 「설교구분」
   설교 조각       {fragment_folder}
-  분류           {목사님 분류표 · D축 {d_axis} — {d_label} / 강의 표준 / 사용 안 함}
+  분류           {대시보드 이름} 전체 — World N · Outcome N · Route N · D N (글자 그대로 · 대시보드·값 노트와 이어짐)
+                  D축 {d_axis} — {d_label}   {또는: 강의 표준 / 사용 안 함}
   성경구절 링크    [[요3_16]]
   같은 이름 노트   멈추고 물어봅니다
 
@@ -391,6 +406,15 @@ STEP 3 에서 정한 구분마다 어떤 World 값을 붙일지 확인한다 →
 ```
 
 **설정 파일 쓰기** — `python3 scripts/config_loader.py`(인자 없이)가 내놓는 기본 설정에서 시작해 STEP 1~7 의 값만 채우고 `{config}` 에 쓴다.
+
+**분류 목록은 손으로 옮겨 적지 않는다.** 목사님 분류표(1번)면 설정을 쓴 바로 뒤에 분류표 전체를 스크립트로 넣는다
+(허용 목록 네 축 · `source_note` · D축 · 구분별 World 와 조각 World 를 분류표 글자로 맞추기):
+
+```bash
+python3 scripts/parse_word_source.py "{볼트}/{분류표}" --fill-config "{config}" --approve WRITE
+```
+
+출력의 `summary` 를 한 줄로 알리고, `ask`(분류표에 없는 값)가 있으면 그 값만 다시 고르게 한다.
 
 **묻지 않고 정하는 값** (그대로 넣는다):
 

@@ -23,13 +23,16 @@ description: 설교 파일(한글 .hwp/.hwpx · 워드 .docx · PDF · .md/.txt 
 
 1. 원본 설교 파일은 절대 수정·이동·삭제하지 않는다. 기존 Obsidian 노트는 절대 덮어쓰지 않는다.
 2. 실제 쓰기 전 항상 미리보기를 먼저 보여주고, 목사님이 명시적으로 승인하기 전에는 vault에 파일을 만들지 않는다.
-3. 분류값은 config 허용 목록 안에서만 고른다. 목록에 없는 값은 비슷해 보여도 만들지 않는다.
+3. 분류값은 config 허용 목록(= 목사님 WORD 대시보드의 값 전체) 안에서만, **표지(📩·🏷️·🔖·📝)까지 글자 그대로** 고른다.
+   목록에 없는 값은 비슷해 보여도 만들지 않는다. 글자가 다르면 대시보드·값 노트와 이어지지 않는다.
 4. tags는 한 단어 한국어, 띄어쓰기 금지. frontmatter는 YAML 표준 파서로 다루지 않는다(`"[[...]]"` 파괴).
 5. 저장 경로는 산문에서 추측하지 말고 `scripts/paths.py` 출력을 쓴다.
 6. **견본 한 편 → 틀 승인 → 나머지.** 자동 검토에서 「고칠 것」이 나오면 목록을 보여 드리고 다시 승인받는다.
 7. **목사님께 보이는 글은 모두 한국어로, 보여 드릴 것은 화면에 보이게.** 도구 사이의 짧은 진행 설명까지 한국어로 쓴다.
    설정·견본·검토 미리보기는 답변 글이나 선택 창의 미리보기 칸에 넣는다 — 스크립트 출력은 화면에서 접혀 보이지 않으므로
    그것만으로 「보여 드렸다」고 치지 않는다. 파일 이름·성경 약어·숫자는 스크립트 출력에서 글자 그대로 옮긴다.
+8. **분류표·템플릿 노트는 스크립트로만 읽는다.** `cat`·`head`·Read 로 열거나 출력하지 않는다 — WORD 생성기 템플릿에는
+   OpenAI 키가 들어 있다(`find_word_template.py` 의 `do_not_open`). 스크립트가 값을 못 읽으면 목사님께 여쭙는다.
 
 ## 명령: `/pastor-sermon-basic [설교 파일 또는 폴더]`
 
@@ -65,6 +68,16 @@ python3 scripts/scan_inputs.py "{입력 경로}" --config "{config}"
 
 한글·워드는 설치 없이 읽는다. PDF는 처음 한 번 도구(약 8MB)가 필요하다 — `ask_install` 이 있으면 그 문구로
 여쭙고 승인 뒤 `python3 scripts/ensure_tools.py --install pdf`. 건너뛴 파일(`skipped`·`manual_only`)은 이유와 함께 보고에 남긴다.
+
+분류를 쓰는 설정(`classification.use_word`)이면 분류표와 맞는지 한 번 본다 — 1.8.1 까지의 설정은 목록이 설교용으로 좁거나
+표지가 빠져 있어(`203 대예배 설교`) 대시보드·값 노트와 이어지지 않는다:
+
+```bash
+python3 scripts/parse_word_source.py "{볼트}/{classification.source_note}" --fill-config "{config}"
+```
+
+`source_note` 가 비었으면 `python3 scripts/find_word_template.py "{볼트}"` 의 `recommended` 를 쓴다. 출력 `status` 가 `preview` 면
+`summary` 를 보여 드리고 「분류표 전체로 맞출까요?」 → 승인 뒤 같은 명령에 `--approve WRITE`. `unchanged` 면 그대로 진행한다.
 
 ### B-2. 추출 (스크립트)
 
@@ -164,7 +177,8 @@ python3 scripts/verify_output.py "{manifest 경로}" --config "{config}"
 ```
 
 `status`가 `blocked`면 **보고 전에 반드시 고친다** — 깨진 링크는 실제 조각 파일명으로, 허용 목록 밖 값·빠진 분류 축은
-허용 값으로 Edit 한 뒤 다시 돌려 `ok`를 확인한다.
+허용 값으로 Edit 한 뒤 다시 돌려 `ok`를 확인한다. `word_links.summary`(분류 링크가 대시보드 값과 같은지 · 값 노트로
+이어지는지)는 보고에 그대로 옮긴다.
 
 ### B-8. 보고
 
@@ -174,7 +188,7 @@ python3 scripts/verify_output.py "{manifest 경로}" --config "{config}"
 설교 조각: 신규 {A}개(💡 예화 {E}개) · 건너뜀 {B}개
 자동 검토: {pass / 고친 것 X건 · 그대로 둔 것 Y건}
 성경구절: {M}개 링크 · 확인 필요 {K}개
-분류: {요약, 분류를 쓸 때}
+분류: {요약, 분류를 쓸 때} · {word_links.summary}
 뺀 파일: {설교가 아니라서 뺀 파일 수 — 주보·광고 …, 있을 때}
 읽지 못한 파일 · 경고: {있으면 이유와 함께}
 로그: {manifest 경로}

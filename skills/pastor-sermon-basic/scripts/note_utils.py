@@ -95,6 +95,31 @@ def compare_key(value: str) -> str:
     return strip_vs(nfc(strip_wikilink(str(value)))).strip()
 
 
+def value_key(value: str) -> str:
+    """분류값을 앞의 이모지 표지 없이 비교하는 열쇠.
+
+    「📩 203 대예배 설교」·「203 대예배 설교」 → 「203 대예배 설교」, 「🔖믿음」·「믿음」 → 「믿음」.
+    모델이 표지를 빼먹고 값을 줘도 대시보드의 글자(표지 포함)로 되돌려 저장하기 위한 것 —
+    표지가 빠진 링크는 대시보드·값 노트와 이어지지 않는다.
+    """
+    return re.sub(r"^[^\w]+", "", compare_key(value)).strip()
+
+
+# 분류표·템플릿 노트 안의 비밀 값(WORD 생성기 전자동 템플릿에는 OpenAI 키가 들어 있다).
+# 찾기만 하고 값은 어디에도 출력하지 않는다.
+SECRET_PATTERNS = (
+    re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"(?i)\b(?:[A-Z0-9_]*API_?KEY|api[_-]?key|secret|access[_-]?token)\b\s*[:=]\s*[\"'`][^\"'`\s]{12,}[\"'`]"),
+    re.compile(r"(?i)\bBearer\s+[A-Za-z0-9_\-\.]{24,}"),
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}"),
+)
+
+
+def has_secret(text: str) -> bool:
+    """API 키 같은 비밀 값이 들어 있는가 — 들어 있으면 그 노트는 화면에 열지 않는다."""
+    return any(p.search(text or "") for p in SECRET_PATTERNS)
+
+
 def collapse_separators(name: str) -> str:
     """Collapse separator runs left by empty pattern placeholders.
 

@@ -7,6 +7,10 @@
 - 한 번에 한 질문만. 답을 받으면 그 자리에서 확인하고 다음으로 넘어간다.
 - **빈칸을 타이핑하게 두지 않는다.** 컴퓨터와 볼트를 먼저 훑어 후보를 번호로 제시한다(선택지로 여쭙기).
 - 원고·노트·분류표는 **읽기만** 한다. 설정 파일을 쓰기 전 미리보기를 보여 주고 승인을 받는다.
+- **분류표·템플릿 노트는 열지 않는다** — `cat`·`head`·Read 로 보거나 출력하지 않는다. WORD 생성기 템플릿에는 OpenAI 키가 들어 있다
+  (`find_word_template.py` 의 `do_not_open`). 값은 스크립트 출력만 쓰고, 못 읽으면 여쭙는다.
+- 분류의 기준은 그분의 **WORD 속성값 대시보드 전체**다. 자료는 무엇이든 될 수 있어 설교용으로 좁힌 목록을 쓰지 않고,
+  값은 표지(📩·🏷️·🔖·📝)까지 글자 그대로 넣는다 — 그래야 자료·조각의 분류가 대시보드·값 노트와 이어진다.
 - 호칭: 분류표의 D축이 Doctrine(목회자·크리스천)이면 「목사님」, Discipline(일반·학생·연구자)이면 이름 없이 높임말(필요하면 「선생님」).
 
 ## 먼저 — 이미 있는 설정 확인
@@ -17,6 +21,15 @@ python3 scripts/config_loader.py "{config}"      # config_exists 가 true 일 �
 ```
 
 - 설정이 있고 `vault.path`·분류(`classification.use_word`)가 채워져 있으면 → **질문 1~3만**(1-1 이름 규칙 포함) 하고 확인으로 간다(설교 정리 설정을 함께 쓴다).
+  다만 분류 목록이 대시보드 전체인지 먼저 본다 — 설교 정리(1.8.1 까지)가 저장한 목록은 설교용으로 좁거나(World 몇 개 · Outcome 「설교」 하나)
+  표지가 빠져 있어, 그대로 쓰면 공문·강의안도 설교로 분류된다:
+
+  ```bash
+  python3 scripts/parse_word_source.py "{볼트}/{classification.source_note}" --fill-config "{config}"
+  ```
+
+  `source_note` 가 비었으면 `python3 scripts/find_word_template.py "{볼트}"` 의 `recommended`(대시보드)를 쓴다.
+  `status: preview` 면 그 `summary` 를 질문 6 미리보기의 「분류」 줄에 넣고, 「OK 저장」 때 함께 맞춘다. `unchanged` 면 그대로 둔다.
 - 설정이 없으면 → 질문 0(볼트)·질문 4(분류표)까지 함께 한다.
 
 ---
@@ -72,15 +85,20 @@ python3 scripts/guess_naming.py "{자료 폴더}" --mode material
 
 ## 질문 3. 자료 조각(재사용할 작은 메모)은 어느 폴더에 넣을까요?
 
-`fragment_folders` 후보를 제시한다. 설교 조각 폴더와는 **따로 두기를 권한다**(설교 조각과 섞이면 찾기 어렵다). → `materials.fragment_folder`
+`fragment_folders` 후보를 제시한다. 설교 정리 설정(`output.fragment_folder`)이 있으면 그 폴더와는 **따로 두기를 권한다**
+(설교 조각과 섞이면 찾기 어렵다) — 설교 정리를 쓰지 않는 분께는 설교 조각 이야기를 하지 않는다. → `materials.fragment_folder`
 
 ## 질문 4. (분류가 아직 없을 때) 분류(WORD)를 쓰시나요?
 
 ```bash
-python3 scripts/find_word_template.py "{볼트}"        # word_notes 가 비었을 때
-python3 scripts/parse_word_source.py "{볼트}/{분류 노트}" --material
+python3 scripts/find_word_template.py "{볼트}"        # word_notes 가 비었거나 1번이 템플릿일 때
+python3 scripts/parse_word_source.py "{볼트}/{recommended}" --material
 ```
 
+- 1번 후보는 `find_word_template.py` 의 `recommended`(대시보드가 있으면 늘 대시보드 — 인박스·910 PKM 어디에 있든)다.
+  `kind: template`(전자동 템플릿)은 대시보드가 없을 때만 쓴다. `value_notes.folders` 가 있으면 「값 노트 {count}개가 「{path}」에 있어
+  자료의 분류가 그 노트들로 이어집니다」라고 한 줄 알린다.
+- 허용 목록은 분류표 **전체**다(`counts` — World N · Outcome N · Route N · D N). 「OK 저장」 뒤 `--fill-config` 로 넣는다(질문 6).
 - 출력의 `d_axis` 로 분류표의 D축을 알 수 있다 — `분류표의 D축을 「Discipline — 주제 분류」로 읽었습니다` 처럼 한 줄로 확인받는다.
   `Doctrine` → 신학·신앙 주제 / `Discipline` → 주제·학습·연구 키워드. 빈 값이면 `d_axis.ask` 로 한 번 여쭙는다.
 - 분류 노트가 없으면: 「WORD 생성기로 만든 대시보드를 볼트에 넣고 다시 하기」 / 「강의 표준 분류표(`data/word_preset.a4p.json`)」 / 「분류 없이」 중에서 고르게 한다.
@@ -104,7 +122,8 @@ python3 scripts/parse_word_source.py "{볼트}/{분류 노트}" --material
   노트 이름        {문서 제목 / 파일 이름 / 날짜_제목}   예) {name_examples[0] 의 고른 이름}
   자료 노트        {materials.main_folder}
   자료 조각        {materials.fragment_folder}
-  분류            {분류표 이름 · D축 Doctrine/Discipline · 진행 단계 {route}}
+  분류            {대시보드 이름} 전체 — World N · Outcome N · Route N · D N (글자 그대로 · 대시보드·값 노트와 이어짐)
+                  D축 Doctrine/Discipline · 진행 단계 {route}   {좁은 목록을 맞추면: (지금 설정: World 3 · Outcome 1 …)}
   조각 분류        조각마다 W·O·R·D·태그 (World 는 조각 내용에 맞게)
   성경구절 링크     {켬 / 끔 — D축이 Discipline 이면 끔}
   같은 이름 노트    멈추고 물어봅니다
@@ -116,4 +135,11 @@ python3 scripts/parse_word_source.py "{볼트}/{분류 노트}" --material
 `materials.file_types`(기본 목록 — 한글·워드·PDF·파워포인트·엑셀·CSV·ODT·EPUB·HTML·RTF·DOC·MD·TXT) · `bible.enabled`(D축이 Discipline 이면 `false`).
 설교 정리 설정의 다른 값(`input`·`output`·`sermon_kinds`·`naming`)은 건드리지 않는다.
 
+**분류 목록은 손으로 옮겨 적지 않는다.** 설정을 쓴 바로 뒤(또는 설정이 이미 있으면 「OK 저장」 뒤) 분류표 전체를 스크립트로 넣는다:
+
+```bash
+python3 scripts/parse_word_source.py "{볼트}/{분류표}" --fill-config "{config}" --approve WRITE
+```
+
+출력의 `summary` 를 한 줄로 알리고, `ask`(분류표에 없는 값)가 있으면 그 값만 다시 고르게 한다.
 저장 뒤 `python3 scripts/config_loader.py "{config}"` 로 확인하고, 자료 한 편으로 SKILL.md B-3(견본)까지 보여 드린다.

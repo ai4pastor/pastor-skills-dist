@@ -36,6 +36,7 @@ from note_utils import (
     parse_bullets,
     sanitize_title,
     unique_name,
+    value_key,
 )
 
 try:
@@ -238,6 +239,11 @@ def validate_allowed(values: list[Any], allowed: list[str], warnings: list[str],
     that gets stored is the allow-list's own spelling — never the LLM's.
     """
     lookup = {compare_key(item): str(item) for item in (allowed or [])}
+    # 표지(📩·🏷️·🔖·📝)를 빼먹은 값도 허용 목록의 글자 그대로 되돌린다 — 대시보드와 같은 링크가 되게.
+    # 표지를 떼면 둘 이상이 겹치는 값은 되돌리지 않는다(어느 쪽인지 모른다).
+    by_value: dict[str, list[str]] = {}
+    for item in (allowed or []):
+        by_value.setdefault(value_key(item), []).append(str(item))
     out = []
     for value in values:
         raw = str(value).strip()
@@ -245,6 +251,9 @@ def validate_allowed(values: list[Any], allowed: list[str], warnings: list[str],
             continue
         if lookup:
             hit = lookup.get(compare_key(raw))
+            if hit is None:
+                same = by_value.get(value_key(raw)) or []
+                hit = same[0] if len(same) == 1 else None
             if hit is None and not allow_unknown:
                 warnings.append(f"{where}: 허용 목록 밖 값 제외 '{raw}'")
                 continue
@@ -361,13 +370,16 @@ def sanitize_word(raw: Any, config: dict[str, Any], warnings: list[str], sermon_
         "route": validate_allowed(raw.get("route", []), cls.get("route_values", []), warnings, "route"),
         "doctrine": validate_allowed(raw.get("doctrine", []), cls.get("doctrine_values", []), warnings, "doctrine", allow_unknown),
     }
-    if not out["world"] and sermon_kind:
-        # 설교 구분에 짝지어 둔 World 값이 있으면 그것으로 채운다. 목사님이 온보딩에서
-        # 확인한 대응이므로, LLM 제안이 허용 목록에서 걸러졌을 때의 안전한 기본값이다.
+    if sermon_kind:
+        # 설교 구분에 짝지어 둔 World 값이 있으면 그 값이 먼저다 — 목사님이 온보딩에서 확인한 대응이다.
+        # 분류 목록은 대시보드 전체(설교 밖 영역 포함)라서, 모델 제안이 설교 아닌 영역으로 새지 않게 한다.
         mapped = str(((config.get("sermon_kinds") or {}).get("world_by_kind") or {}).get(sermon_kind, "")).strip()
         if mapped:
-            out["world"] = validate_allowed([mapped], cls.get("world_values", []), warnings,
-                                            f"world({sermon_kind} 기본값)")
+            mapped_values = validate_allowed([mapped], cls.get("world_values", []), warnings,
+                                             f"world({sermon_kind} 기본값)")
+            if mapped_values:
+                rest = [w for w in out["world"] if compare_key(w) not in {compare_key(m) for m in mapped_values}]
+                out["world"] = mapped_values if cls.get("single_world") else mapped_values + rest
     out["tags"] = validate_tags(raw.get("tags", []), warnings, "tags")
     return out
 
@@ -763,9 +775,18 @@ def summarize_plan(plan: dict[str, Any]) -> dict[str, Any]:
     skips = []
     warnings = []
     by_kind: dict[str, int] = {}
+    classified: list[dict[str, Any]] = []
     for item in plan["items"]:
         main = item["main"]
         main_action = main.get("action", "create")
+        word = item.get("word")
+        if isinstance(word, dict):
+            # 쓰기 전 미리보기에 노트마다 W·O·R·D 를 보여 드린다(자료가 엉뚱한 영역으로 가는 것을 쓰기 전에 잡는다).
+            classified.append({"note": main.get("basename") or Path(main["path"]).stem,
+                               "world": list(word.get("world") or []),
+                               "outcome": list(word.get("outcome") or []),
+                               "route": list(word.get("route") or []),
+                               "doctrine": list(word.get("doctrine") or [])})
         sermon_kind = str(item.get("sermon_kind") or "")
         by_kind[sermon_kind or "(구분 없음)"] = by_kind.get(sermon_kind or "(구분 없음)", 0) + 1
         files.append({"kind": "main", "path": main["path"], "exists": main["exists"],
@@ -802,6 +823,7 @@ def summarize_plan(plan: dict[str, Any]) -> dict[str, Any]:
         "planned_files": len(files),
         "by_sermon_kind": by_kind,
         "fragment_modes": {item["source"]: item.get("fragment_mode", "") for item in plan["items"]},
+        "classification": classified,
         "conflicts": conflicts,
         "merges": merges,
         "skips": skips,

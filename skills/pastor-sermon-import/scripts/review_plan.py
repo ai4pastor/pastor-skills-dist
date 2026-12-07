@@ -149,7 +149,8 @@ def review_fragment(frag: dict[str, Any], mode: str, config: dict[str, Any], mai
         weak = [d for d in d_terms if not grounded(d, body)]
         if weak:
             found.append(issue("warn", where, "d-ungrounded", f"본문에서 근거를 찾기 어려운 D 값: {', '.join(weak)}",
-                               "조각 글머리에 그 주제가 실제로 나오는지 보고, 아니면 뺍니다"))
+                               "조각이 그 주제를 실제로 다루면 그대로 둡니다(낱말이 글에 그대로 없어도 됩니다) — "
+                               "다루지 않을 때만 뺍니다"))
         main_d = {compare_key(strip_prefix(d)) for d in (main_word or {}).get("doctrine") or []}
         frag_d = {compare_key(d) for d in d_terms}
         if len(main_d) >= 3 and frag_d and frag_d == main_d:
@@ -204,6 +205,11 @@ def review_item(item: dict[str, Any], mode: str, config: dict[str, Any]) -> dict
                 found.append(issue("warn", name, "main-d-few", f"메인 노트 D 가 {d_count}개 — 설교는 보통 3~6개"))
             if d_count > 6:
                 found.append(issue("warn", name, "main-d-many", f"메인 노트 D 가 {d_count}개 — 6개 이하로"))
+            if mode == "material" and 0 < d_count < 3:
+                # 분류 규칙: 자료 노트 D 는 관련 주제가 있으면 3~6개, 없으면 빈 배열(12-07 수강생 시험 — 2개가 그냥 지나갔다).
+                found.append(issue("warn", name, "main-d-between",
+                                   f"자료 노트 D 가 {d_count}개 — 관련 주제가 있으면 3~6개, 없으면 0개",
+                                   "자료 전체 흐름에 맞는 값을 분류표에서 더 고르거나, 관련 주제가 아니면 비웁니다"))
             tags = main_word.get("tags") or []
             if not 3 <= len(tags) <= 8:
                 found.append(issue("warn", name, "main-tags", f"메인 노트 태그 {len(tags)}개 — 3~8개"))

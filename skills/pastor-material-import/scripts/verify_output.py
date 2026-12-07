@@ -30,7 +30,7 @@ import re
 import sys
 
 from config_loader import load_config
-from note_utils import FORBIDDEN_FILENAME_CHARS, compare_key, parse_bullets, strip_vs, strip_wikilink
+from note_utils import FORBIDDEN_FILENAME_CHARS, compare_key, nfc, parse_bullets, strip_vs, strip_wikilink
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")  # 윈도우에서 파이프로 실행돼도 한글·기호를 출력 (cp949 함정)
@@ -195,6 +195,60 @@ def check_sermon_kind(path: Path, fields: dict[str, dict], config: dict, is_main
             sink.append(f"{key} 값이 계획({expected})과 다릅니다 '{value}': {path}")
 
 
+WORD_AXES = ("world", "outcome", "route", "doctrine")
+
+
+def word_links_report(entries: list[dict], config: dict) -> tuple[dict, list[str]]:
+    """새로 쓴 노트의 분류 링크가 대시보드·값 노트와 이어지는가(막지는 않는다 — 알려 드린다).
+
+    분류값은 허용 목록(= 대시보드 값 전체, 글자 그대로)에서만 고르므로 대시보드와 같은 링크가 된다.
+    값 노트(📩 203 대예배 설교.md 처럼 값 이름의 노트)가 볼트에 있으면 그 노트로 바로 이어진다.
+    """
+    cls = config["classification"]
+    if not cls.get("use_word"):
+        return {}, []
+    values: set[str] = set()
+    for entry in entries:
+        if entry["action"] != "create" or not entry["path"].exists():
+            continue
+        fields = parse_frontmatter(entry["path"].read_text(encoding="utf-8", errors="ignore"))
+        for axis in WORD_AXES:
+            for value in fields.get(axis, {}).get("values", []):
+                target = nfc(strip_wikilink(value))
+                if target:
+                    values.add(target)
+    if not values:
+        return {}, []
+    vault = Path(config["vault"]["path"]).expanduser()
+    warnings: list[str] = []
+    dashboard: set[str] | None = None
+    source_note = str(cls.get("source_note") or "").strip()
+    if source_note:
+        note = vault / source_note
+        if note.exists():
+            text = nfc(note.read_text(encoding="utf-8", errors="ignore"))
+            dashboard = {nfc(m.group(1)).strip() for m in re.finditer(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]", text)}
+        else:
+            warnings.append(f"분류표 노트를 찾지 못했습니다(옮기거나 이름을 바꾸셨나요?): {source_note}")
+    stems: set[str] = set()
+    for i, path in enumerate(vault.rglob("*.md")):
+        if i > 50_000:
+            break
+        stems.add(nfc(path.stem))
+    resolved = sorted(v for v in values if v in stems)
+    report: dict = {"values": len(values), "value_notes": len(resolved)}
+    parts = [f"분류 링크 {len(values)}개"]
+    if dashboard is not None:
+        outside = sorted(v for v in values if v not in dashboard)
+        report["in_dashboard"] = len(values) - len(outside)
+        parts.append("모두 대시보드 값과 같음" if not outside else f"대시보드에 없는 값 {len(outside)}개")
+        if outside:
+            warnings.append("대시보드에 없는 분류 링크(대시보드와 이어지지 않음): " + ", ".join(outside[:8]))
+    parts.append(f"값 노트로 이어지는 링크 {len(resolved)}개")
+    report["summary"] = " · ".join(parts)
+    return report, warnings
+
+
 def manifest_entries(manifest: dict) -> list[dict]:
     """검사 대상 파일 목록. files[] 가 있으면 그것으로 종류를 판정한다."""
     rows = manifest.get("files") or []
@@ -308,6 +362,11 @@ def verify_manifest(manifest_path: Path, config_path: str | None = None) -> dict
             else:
                 warnings.append(f"bible.note_folder 경로가 없습니다: {folder}")
 
+    word_links: dict = {}
+    if config:
+        word_links, link_warnings = word_links_report(present, config)
+        warnings.extend(link_warnings)
+
     return {
         "status": "ok" if not issues else "blocked",
         "manifest": str(manifest_path),
@@ -315,6 +374,7 @@ def verify_manifest(manifest_path: Path, config_path: str | None = None) -> dict
         "merged_files": len(manifest.get("merged", [])),
         "issues": issues,
         "warnings": warnings,
+        **({"word_links": word_links} if word_links else {}),
     }
 
 

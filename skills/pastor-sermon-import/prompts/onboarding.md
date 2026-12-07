@@ -106,20 +106,23 @@ python3 scripts/guess_naming.py "{설교 폴더}"
 세 가지 중 하나를 골라 주세요.
 
 **(1) 목사님이 이미 쓰는 분류 목록이 있다** — 그 노트를 읽어 오겠습니다
-1번 질문의 `find_word_template.py` 결과(`word_sources`)를 후보로 먼저 제시한다.
-정본은 대개 옵시디언 템플릿 폴더나 900번대 세팅 폴더에 있다.
+1번 질문의 `find_word_template.py` 결과에서 `recommended`(WORD 속성값 대시보드 — 인박스·910 PKM 어디에 있든)를 1번 후보로 제시한다.
+`kind: template`(전자동 템플릿)은 대시보드가 없을 때만 쓴다. **분류표·템플릿 노트는 열지 않는다** — `cat`·`head`·Read 금지
+(WORD 생성기 템플릿에는 OpenAI 키가 들어 있다 · `do_not_open`). 값은 스크립트 출력만 쓴다.
 
 ```bash
 python3 scripts/parse_word_source.py "{노트 경로}" --sermon-only
 ```
 
-`--sermon-only` 는 설교 임포트에 실제로 쓰이는 값만 골라 준다.
+**허용 목록은 분류표 전체다**(자료 정리와 함께 쓴다) — 설정을 저장한 뒤 손으로 옮겨 적지 말고
+`python3 scripts/parse_word_source.py "{노트 경로}" --fill-config "{config}" --approve WRITE` 로 넣는다(표지까지 글자 그대로 —
+노트의 분류가 대시보드·값 노트와 이어진다). `--sermon-only` 는 설교에 붙일 값을 **권하는** 데만 쓴다.
 
-| 축 | 부분집합 |
+| 축 | 설교에 권하는 값 |
 |---|---|
-| World | 설교·사역 성격의 값 (`sermon_subset.world.values`) |
+| World | 설교·사역 성격의 값 (`sermon_subset.world.values`) — 구분마다 짝지어 `sermon_kinds.world_by_kind` |
 | Outcome | 이름에 `설교` 가 든 값 하나 |
-| Route | 전체를 허용 목록에 두고 **`완료` 성격 값을 기본 추천** |
+| Route | **`완료` 성격 값을 기본 추천** |
 | Doctrine | 목사님 목록 전체 — 신학 주제는 설교마다 달라 좁히지 않는다 |
 
 `sermon_subset.ask` 의 질문을 순서대로 여쭤본다. Route 확인이 그중 핵심이다:

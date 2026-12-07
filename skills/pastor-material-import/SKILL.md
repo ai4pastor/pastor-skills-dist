@@ -18,13 +18,16 @@ description: 설교가 아닌 외부 자료(강의안·책·논문·기사·회�
 
 1. 원본 파일은 절대 수정·이동·삭제하지 않는다. 기존 Obsidian 노트는 절대 덮어쓰지 않는다.
 2. 실제 쓰기 전 항상 미리보기를 보여주고, 명시적 승인 전에는 vault에 파일을 만들지 않는다.
-3. 분류값은 config 허용 목록 안에서만 고른다(그 사람의 WORD 분류표). 목록에 없는 값은 만들지 않는다.
+3. 분류값은 config 허용 목록(= 그 사람의 WORD 대시보드의 값 **전체**) 안에서만, **표지(📩·🏷️·🔖·📝)까지 글자 그대로** 고른다.
+   목록에 없는 값은 만들지 않는다. 자료는 무엇이든 될 수 있어 설교용으로 좁힌 값에 끼워 맞추지 않는다.
 4. tags는 한 단어 한국어, 띄어쓰기 금지. frontmatter는 YAML 표준 파서로 다루지 않는다.
 5. 저장 경로는 `scripts/paths.py` 출력을 쓴다. 변환은 스크립트가 한다 — 파일을 모델이 해석하지 않는다(토큰 절약).
 6. **견본 한 편 → 틀 승인 → 나머지.** 자동 검토의 「고칠 것」은 목록을 보여 드리고 다시 승인받는다.
 7. **보이는 글은 모두 한국어로, 보여 드릴 것은 화면에 보이게.** 도구 사이의 짧은 진행 설명까지 한국어로 쓴다.
    설정·견본·검토 미리보기는 답변 글이나 선택 창의 미리보기 칸에 넣는다 — 스크립트 출력은 화면에서 접혀 보이지 않으므로
    그것만으로 「보여 드렸다」고 치지 않는다. 파일 이름·성경 약어·숫자는 스크립트 출력에서 글자 그대로 옮긴다.
+8. **분류표·템플릿 노트는 스크립트로만 읽는다.** `cat`·`head`·Read 로 열거나 출력하지 않는다 — WORD 생성기 템플릿에는
+   OpenAI 키가 들어 있다(`find_word_template.py` 의 `do_not_open`). 스크립트가 값을 못 읽으면 여쭙는다.
 
 ## 명령: `/pastor-material-import [파일 또는 폴더]`
 
@@ -54,6 +57,15 @@ python3 scripts/scan_inputs.py "{입력 경로}" --config "{config}" --mode mate
 한글·워드·파워포인트·엑셀·CSV·ODT·EPUB·HTML·RTF는 **설치 없이** 읽는다(옛 워드 .doc 은 맥만 — 윈도우는 .docx로 저장 안내).
 PDF는 처음 한 번 도구(약 8MB), 사진·스캔 문서는 글자 인식 도구가 필요하다 — `ask_install` 문구로 여쭙고 승인 뒤
 `python3 scripts/ensure_tools.py --install pdf`(또는 `ocr`). `skipped`·`manual_only`는 이유와 함께 보고한다.
+
+분류를 쓰는 설정이면 분류 목록이 대시보드 전체인지 본다(설교 정리가 저장한 목록은 1.8.1 까지 설교용으로 좁고 표지가 빠져 있었다):
+
+```bash
+python3 scripts/parse_word_source.py "{볼트}/{classification.source_note}" --fill-config "{config}"
+```
+
+`source_note` 가 비었으면 `python3 scripts/find_word_template.py "{볼트}"` 의 `recommended`. `status: preview` 면 `summary` 를 보여 드리고
+「분류표 전체로 맞출까요?」 → 승인 뒤 같은 명령에 `--approve WRITE`. `unchanged` 면 그대로 진행한다.
 
 ### B-2. 추출 (스크립트)
 
@@ -126,6 +138,8 @@ python3 scripts/build_notes.py "{입력 경로}" --mode material --config "{conf
 ```
 
 - 보여 드릴 것: 만들어질 파일 수, 충돌, 건너뜀, 재개로 건너뜀, 경고.
+- **자료별 분류** — `summary.classification` 을 표로(자료 노트 · World · Outcome · Route · D). 자료 내용과 영역이 맞는지
+  쓰기 전에 함께 본다(예: 공문이 설교 영역·「설교」 목적이면 고친다).
 - **`review`** — `lines`와 `items[].issues`(조각별 고칠 것·살펴볼 것)를 표로 보여 드리고 선택지로 여쭙는다:
   「걸린 조각만 고쳐 다시 검토(추천)」 / 「이대로 진행」 / 「직접 말하기」.
   고칠 때는 **걸린 조각만** 청크 JSON 에서 고치고 B-5를 다시 돌린다(자료 전체를 다시 분석하지 않는다).
@@ -148,6 +162,7 @@ python3 scripts/verify_output.py "{manifest 경로}" --config "{config}"
 ```
 
 `blocked`면 **보고 전에 반드시 고친다**(깨진 링크 → 실제 조각 파일명, 허용 목록 밖·빠진 분류 축 → 허용 값) 뒤 다시 돌려 `ok` 확인.
+`word_links.summary`(분류 링크가 대시보드 값과 같은지 · 값 노트로 이어지는지)는 보고에 그대로 옮긴다.
 
 ### B-8. 보고
 
@@ -156,7 +171,7 @@ python3 scripts/verify_output.py "{manifest 경로}" --config "{config}"
 자료 노트: {경로}
 조각: 신규 {A}개(💡 사례 {E}개) · 건너뜀 {B}개
 자동 검토: {pass / 고친 것 X건 · 그대로 둔 것 Y건}
-분류: {요약 — D축 이름 포함}
+분류: {요약 — D축 이름 포함} · {word_links.summary}
 읽지 못한 파일 · 경고: {있으면 이유와 함께}
 로그: {manifest 경로}
 

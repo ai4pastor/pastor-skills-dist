@@ -141,6 +141,9 @@ def default_config() -> dict[str, Any]:
             "wrap_values_in_wikilink": False,
             "fragment_world": "",
             "preset": "",
+            # 분류의 기준 노트(볼트 안 경로) — 목사님의 WORD 속성값 대시보드. 허용 목록은 이 노트의 값
+            # 전체를 글자 그대로(표지까지) 옮긴 것이다(parse_word_source.py --fill-config).
+            "source_note": "",
             # D축의 뜻 — 목사님·크리스천 분류표는 Doctrine(신학·신앙), 일반·학생·연구자 분류표는
             # Discipline(주제·학습·연구). 분류표의 「D — Doctrine/Discipline」 줄에서 읽는다.
             # 속성 이름(doctrine)과 허용 목록 키(doctrine_values)는 둘 다 그대로 쓴다.
@@ -309,6 +312,8 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ValueError("classification.d_axis must be 'Doctrine' or 'Discipline'")
     if config["classification"].get("fragment_word", "full") not in {"full", "light"}:
         raise ValueError("classification.fragment_word must be 'full' or 'light'")
+    if not isinstance(config["classification"].get("source_note", ""), str):
+        raise ValueError("classification.source_note must be a string")
     validate_materials(config.get("materials"))
     if config["classification"].get("use_word"):
         for key in ("world_values", "outcome_values", "route_values", "doctrine_values"):

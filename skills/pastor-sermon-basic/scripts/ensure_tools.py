@@ -268,7 +268,7 @@ EXPLAIN = {
     "형식별 경로": {key: {"먼저": spec.get("commands") or "표준 기능",
                           "대안": spec.get("modules") or "-",
                           "pip": spec.get("pip") or "-"} for key, spec in FORMATS.items()},
-    "승인": "스킬은 --check 결과의 ask 문구로 목사님께 먼저 여쭙고, 승인 뒤에만 --install 을 실행한다",
+    "승인": "스킬은 --check 결과의 ask 문구로 먼저 여쭙고, 승인 뒤에만 --install 을 실행한다",
 }
 
 

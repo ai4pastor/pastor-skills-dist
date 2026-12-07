@@ -148,7 +148,7 @@ Doctrine {D}개`. 못 읽은 축이 있으면 그 축의 값이 노트에서 어
 
 **D축 확인** — 출력의 `d_axis` 로 분류표의 D가 무엇인지 알 수 있다(WORD 생성기가 대시보드·템플릿에 적어 둔다).
 `분류표의 D축을 「Doctrine — 신학 분류」로 읽었습니다` 처럼 한 줄로 확인받아 `classification.d_axis`·`d_label` 에 넣는다.
-`Discipline`(주제·학습·연구)이면 설교가 아닌 자료는 「자료 정리」(`pastor-material-import`)를 안내하고,
+`Discipline`(주제·학습·연구)이면 설교가 아닌 자료는 「자료 정리」(`a4p-material-import`)를 안내하고,
 설교 정리를 계속하면 `bible.enabled: false` 로 둔다. 빈 값이면 `d_axis.ask` 로 한 번 여쭙는다.
 
 **(2) 강의 표준 프리셋을 쓴다** — 가장 빠릅니다 (`data/word_preset.a4p.json`)

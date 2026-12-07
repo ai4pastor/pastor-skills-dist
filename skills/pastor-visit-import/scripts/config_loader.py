@@ -78,7 +78,7 @@ def default_config() -> dict[str, Any]:
         "input": {"sermon_sources": [], "file_types": ["docx", "md", "txt", "pdf", "hwpx", "hwp"],
                   "exclude_words": []},
         "output": {"main_sermon_folder": "", "fragment_folder": "", "log_folder": ".vault-sermon-import/logs"},
-        # 자료 정리(pastor-material-import) — 설교가 아닌 외부 자료(강의안·책·PDF·회의록 …).
+        # 자료 정리(a4p-material-import) — 설교가 아닌 외부 자료(강의안·책·PDF·회의록 …).
         # 볼트·분류는 위 설정을 함께 쓰고, 넣을 폴더와 형식만 따로 둔다. 폴더는 온보딩에서만 채운다.
         "materials": {
             "sources": [],

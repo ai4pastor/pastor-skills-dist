@@ -101,7 +101,9 @@ python3 scripts/parse_word_source.py "{볼트}/{recommended}" --material
 - 허용 목록은 분류표 **전체**다(`counts` — World N · Outcome N · Route N · D N). 「OK 저장」 뒤 `--fill-config` 로 넣는다(질문 6).
 - 출력의 `d_axis` 로 분류표의 D축을 알 수 있다 — `분류표의 D축을 「Discipline — 주제 분류」로 읽었습니다` 처럼 한 줄로 확인받는다.
   `Doctrine` → 신학·신앙 주제 / `Discipline` → 주제·학습·연구 키워드. 빈 값이면 `d_axis.ask` 로 한 번 여쭙는다.
-- 분류 노트가 없으면: 「WORD 생성기로 만든 대시보드를 볼트에 넣고 다시 하기」 / 「강의 표준 분류표(`data/word_preset.a4p.json`)」 / 「분류 없이」 중에서 고르게 한다.
+- 분류 노트가 없으면: 「WORD 생성기로 만든 대시보드를 볼트에 넣고 다시 하기(추천)」 / 「분류 없이」 중에서 고르게 한다.
+  「강의 표준 분류표(`data/word_preset.a4p.json`)」는 신학 분류(Doctrine) 분류표라 설교 정리 설정이 있는 분(목회자)께만 함께 제시한다 —
+  일반 자료만 정리하시는 분께는 꺼내지 않는다.
 - 분류를 쓰면 함께 켠다(묻지 않는다): `use_word: true` · `route_scalar: true` · `single_world: true` · `wrap_values_in_wikilink: true` · `fragment_word: "full"`.
 
 ## 질문 5. 진행 단계(Route) 확인

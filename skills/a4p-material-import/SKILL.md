@@ -1,9 +1,9 @@
 ---
-name: pastor-material-import
-description: 설교가 아닌 외부 자료(강의안·책·논문·기사·회의록·발표 자료 — 한글 .hwp/.hwpx · 워드 · PDF · 파워포인트 · 엑셀 · CSV · EPUB · HTML · RTF 등)를 Obsidian에 정리한다. 원문을 그대로 보존한 자료 노트 1개 + 다시 쓸 조각 노트 N개를 만들고, 조각마다 WORD 분류(W·O·R·D)와 태그를 붙인다. 목회자(D = Doctrine)와 일반 수강생(D = Discipline) 모두 자기 WORD 분류표를 그대로 쓴다. 견본 한 편을 먼저 보여 틀을 승인받고, 쓰기 전 자동 검토에서 걸린 조각은 다시 승인받는다. 트리거 — "/pastor-material-import", "자료 정리해줘", "이 파일 옵시디언에 넣어줘", "PDF 정리해줘", "외부 자료 가져와줘", "강의안 정리해줘", "책 정리해줘".
+name: a4p-material-import
+description: 설교가 아닌 외부 자료(강의안·책·논문·기사·회의록·발표 자료 — 한글 .hwp/.hwpx · 워드 · PDF · 파워포인트 · 엑셀 · CSV · EPUB · HTML · RTF 등)를 Obsidian에 정리한다. 원문을 그대로 보존한 자료 노트 1개 + 다시 쓸 조각 노트 N개를 만들고, 조각마다 WORD 분류(W·O·R·D)와 태그를 붙인다. 목회자(D = Doctrine)와 일반 수강생(D = Discipline) 모두 자기 WORD 분류표를 그대로 쓴다. 견본 한 편을 먼저 보여 틀을 승인받고, 쓰기 전 자동 검토에서 걸린 조각은 다시 승인받는다. 트리거 — "/a4p-material-import", "자료 정리해줘", "이 파일 옵시디언에 넣어줘", "PDF 정리해줘", "외부 자료 가져와줘", "강의안 정리해줘", "책 정리해줘".
 ---
 
-# pastor-material-import
+# a4p-material-import
 
 > **보이는 글은 첫 줄부터 모두 한국어로 쓴다.** 도구를 부르기 전후의 짧은 진행 설명까지 한국어다 —
 > 예) 「자료 정리 설정이 아직 없어 첫 설정을 시작하겠습니다.」(✗ "Config doesn't exist → first setup.")
@@ -29,7 +29,7 @@ description: 설교가 아닌 외부 자료(강의안·책·논문·기사·회�
 8. **분류표·템플릿 노트는 스크립트로만 읽는다.** `cat`·`head`·Read 로 열거나 출력하지 않는다 — WORD 생성기 템플릿에는
    OpenAI 키가 들어 있다(`find_word_template.py` 의 `do_not_open`). 스크립트가 값을 못 읽으면 여쭙는다.
 
-## 명령: `/pastor-material-import [파일 또는 폴더]`
+## 명령: `/a4p-material-import [파일 또는 폴더]`
 
 ```bash
 python3 scripts/paths.py --ensure

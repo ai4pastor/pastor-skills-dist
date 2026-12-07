@@ -32,7 +32,7 @@ SKIP_DIRS = {".obsidian", ".trash", ".git", "node_modules", ".vault-sermon-impor
 SERMON_WORDS = ["설교", "sermon", "말씀", "주일", "예배", "강해"]
 FRAGMENT_WORDS = ["조각", "fragment", "메모", "note", "노트", "영감", "묵상조각"]
 BIBLE_WORDS = ["성경", "bible", "구절", "verse"]
-# 자료 정리(pastor-material-import)용 — 설교가 아닌 외부 자료를 두는 폴더
+# 자료 정리(a4p-material-import)용 — 설교가 아닌 외부 자료를 두는 폴더
 MATERIAL_WORDS = ["자료", "참고", "reference", "resource", "리소스", "강의", "독서", "책", "논문", "클리핑",
                   "clipping", "문서", "수집", "아카이브", "archive", "인박스", "inbox"]
 WORD_NOTE_WORDS = ["word", "분류", "속성", "taxonomy", "체계", "가이드라인", "인덱스"]

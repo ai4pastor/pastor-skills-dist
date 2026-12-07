@@ -207,7 +207,7 @@ python3 scripts/verify_output.py "{manifest 경로}" --config "{config}"
 아래를 원하시면 `pastor-sermon-import`를 안내한다. 설정 파일이 같아 그대로 이어서 쓸 수 있다.
 같은 제목 조각에 새 글머리 **병합** · 파일명 형식 직접 지정 · 분류 허용 목록을 축별로 고르기 · 검증 규칙 켜고 끄기.
 
-설교가 아닌 자료(강의안·책·PDF·회의록 …)는 「자료 정리」(`pastor-material-import`)를 안내한다 — 같은 설정을 함께 쓴다.
+설교가 아닌 자료(강의안·책·PDF·회의록 …)는 「자료 정리」(`a4p-material-import`)를 안내한다 — 같은 설정을 함께 쓴다.
 
 ## 제공 스크립트
 

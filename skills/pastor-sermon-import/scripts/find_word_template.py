@@ -289,8 +289,9 @@ def search(vault: Path, limit: int) -> dict[str, object]:
     if result["do_not_open"]:
         result["secret_note"] = SECRET_NOTE
     if not word_sources:
-        result["note_word"] = ("분류 정본 노트를 찾지 못했습니다. 목사님께 경로를 여쭤보시거나, "
-                               "강의 표준 분류표(data/word_preset.a4p.json)를 쓸지 여쭤보세요.")
+        result["note_word"] = ("분류 정본 노트(WORD 속성값 대시보드)를 찾지 못했습니다. 경로를 여쭤보시거나, "
+                               "WORD 생성기로 대시보드를 만들어 볼트에 넣고 다시 하도록 안내하세요(설교 정리라면 "
+                               "강의 표준 분류표 data/word_preset.a4p.json 도 고를 수 있습니다).")
     elif not dashboards:
         result["note_word"] = ("WORD 속성값 대시보드를 찾지 못해 템플릿만 후보입니다 — 템플릿에서도 값을 읽을 수 있지만, "
                                "WORD 생성기로 만든 대시보드를 볼트에 넣으시면 그 노트를 기준으로 삼습니다.")

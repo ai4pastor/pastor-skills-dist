@@ -984,7 +984,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--review", action="store_true",
                         help="쓰기 전 자동 검토(조각 품질·조각마다 WORD 완비)를 함께 낸다")
     parser.add_argument("--accept-review", action="store_true",
-                        help="검토의 '고칠 것'이 남아 있어도 쓴다 — 목사님이 목록을 보고 그대로 진행하라고 하셨을 때만")
+                        help="검토의 '고칠 것'이 남아 있어도 쓴다 — 목록을 보여 드리고 그대로 진행하라고 하셨을 때만")
     parser.add_argument("--config", help="config JSON path")
     parser.add_argument("--fragments", help="LLM 조각 분해 결과 JSON — 파일 또는 청크 JSON 폴더 (source 경로/파일명 → 조각 목록)")
     parser.add_argument("--word", help="LLM WORD 분류 제안 JSON — 파일 또는 청크 JSON 폴더 (source 경로/파일명 → 분류 객체)")

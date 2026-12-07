@@ -320,7 +320,7 @@ def sermon_subset(parsed: dict) -> dict:
         },
         "doctrine": {
             "count": len(doctrine_values),
-            "note": "신학 주제는 설교마다 달라 좁히지 않습니다 — 목사님 목록 전체를 후보로 둡니다.",
+            "note": "신학 주제는 설교마다 달라 좁히지 않습니다 — 분류표 목록 전체를 후보로 둡니다.",
         },
     }
 

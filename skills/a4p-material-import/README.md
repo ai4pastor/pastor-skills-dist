@@ -1,4 +1,4 @@
-# pastor-material-import — 자료 정리
+# a4p-material-import — 자료 정리
 
 설교가 아닌 자료(강의안·책·논문·기사·회의록·발표 자료)를 Obsidian에 정리합니다.
 

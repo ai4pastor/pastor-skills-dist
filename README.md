@@ -38,7 +38,7 @@ SSH 키가 없는 컴퓨터에서 오래 멈출 수 있습니다.
 |---|---|
 | `pastor-sermon-basic` | **여기서 시작하세요.** 폴더 위치 몇 개만 답하면 설교를 Obsidian 노트로 정리합니다. 파일명 규칙은 목사님 파일을 읽어 알아서 맞춥니다. |
 | `pastor-sermon-import` | 같은 일을 하지만 형식·병합·검증 규칙을 직접 정하실 수 있습니다. 설정은 basic과 호환됩니다. |
-| `pastor-material-import` | 설교가 아닌 **외부 자료**(강의안·책·논문·PDF·한글·워드·파워포인트·엑셀 등)를 원문 노트 + 조각 노트로 정리합니다. 목회자 분류표(D = Doctrine)와 일반 수강생 분류표(D = Discipline)를 스스로 알아보고, 조각마다 분류와 태그를 붙입니다. |
+| `a4p-material-import` | 설교가 아닌 **외부 자료**(강의안·책·논문·PDF·한글·워드·파워포인트·엑셀 등)를 원문 노트 + 조각 노트로 정리합니다. 목회자 분류표(D = Doctrine)와 일반 수강생 분류표(D = Discipline)를 스스로 알아보고, 조각마다 분류와 태그를 붙입니다. |
 | `pastor-sermon-lab` | 본문 연구 노트, 설교 초안 진단, 완성 설교 보강 자료를 만듭니다. |
 | `pastor-devotion` | 설교 한 편을 성도들이 월~금 매일 붙드는 **5일 묵상 HTML 한 장**으로 만듭니다. 디자인 시안 7종, 매일 설교 원문 발췌("주일 말씀 중에서")가 들어갑니다. 카톡에 파일만 올리면 폰·PC 어디서든 열립니다. |
 | `pastor-shorts` | 설교 영상(유튜브 주소나 영상 파일)에서 쇼츠로 쓸 만한 구간을 추려 **세로 쇼츠**로 만듭니다. 대본은 컴퓨터 안에서 만들고(외부 유료 서비스 없음), 군더더기 말·긴 쉼을 정리하고, 교정 자막과 함께 디자인 시안 4종(클래식·아이보리·시네마틱·말씀 카드) 가운데 하나로 위아래 틀을 붙입니다. 업로드는 목사님이 직접 하십니다. |
@@ -175,13 +175,13 @@ TMP=$(mktemp -d)
 git clone --depth 1 https://github.com/ai4pastor/pastor-skills-dist "$TMP/pastor-skills"
 mkdir -p ~/.claude/skills
 cp -R "$TMP/pastor-skills/skills/." ~/.claude/skills/
-ls ~/.claude/skills/ | grep pastor-
+ls ~/.claude/skills/ | grep -E 'pastor-|a4p-'
 ```
 
-이 폴더들(`pastor-sermon-basic`, `pastor-sermon-import`, `pastor-material-import`, `pastor-sermon-lab`, `pastor-devotion`, `pastor-shorts`, `pastor-visit-import`)이 보이면 설치된 것입니다. Claude Code를 다시 시작하면 스킬 목록에 나타납니다.
+이 폴더들(`pastor-sermon-basic`, `pastor-sermon-import`, `a4p-material-import`, `pastor-sermon-lab`, `pastor-devotion`, `pastor-shorts`, `pastor-visit-import`)이 보이면 설치된 것입니다. Claude Code를 다시 시작하면 스킬 목록에 나타납니다.
 
 **주의: 1단계와 2단계를 모두 하지 마세요.** 같은 스킬이 두 개로 보입니다.
-2단계로 설치했다가 나중에 플러그인으로 바꾸시려면 `~/.claude/skills/pastor-*`
+2단계로 설치했다가 나중에 플러그인으로 바꾸시려면 `~/.claude/skills/pastor-*` · `a4p-material-import`
 폴더를 먼저 정리해야 합니다. 설정 파일(`~/.pastor-sermon-import/`)은 지우지 마세요.
 
 **3단계 — 설치 후**

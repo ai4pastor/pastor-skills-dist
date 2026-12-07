@@ -146,7 +146,7 @@ STEP 2 의 `guess_naming.py` 출력을 그대로 쓴다. 표시가 여러 가지
 - **구분 단서가 없는 원고**가 있으면 이어서 여쭙는다: 「구분 단서가 없는 {n}편은 어느 설교로 볼까요?」 — 남긴 구분들 + 「구분 없이 두기」.
   고르시면 `sermon_kinds.default_kind` 에 넣고, STEP 4 예시를 위해 `--default-kind "{구분}"` 을 붙여 `guess_naming.py` 를 다시 돌린다.
 - **설교가 아닌 듯한 파일**은 선택지로: 1) 빼고 정리(추천) 2) 자료 정리로 따로 3) 함께 정리.
-  1·2 → `input.exclude_words` = `suggested["input.exclude_words"]`(실제로 있던 낱말만). 2번이면 설교 정리 뒤 「자료 정리」(`pastor-material-import`)로
+  1·2 → `input.exclude_words` = `suggested["input.exclude_words"]`(실제로 있던 낱말만). 2번이면 설교 정리 뒤 「자료 정리」(`a4p-material-import`)로
   따로 정리할 수 있다고 알린다. 3 → `exclude_words: []`. 파워포인트·엑셀 같은 형식(`by_suffix`)은 설교 정리가 읽지 않는 형식이라는 사실만 알린다.
 - 목사님이 「'수'는 수요기도회 표시예요」처럼 알려 주시면 그 표시를 `naming.target_markers` 와 `sermon_kinds.marker_to_kind` 에 더한다.
 
@@ -339,7 +339,7 @@ python3 scripts/parse_word_source.py "{볼트}/{recommended}" --sermon-only
 
 - `Doctrine`(신학 분류) — 목회자 분류표. 그대로 진행한다.
 - `Discipline`(주제·학습·연구 분류) — 일반·학생·연구자 분류표다. 설교 원고가 아니라 일반 자료를 정리하시려는 것이면
-  「자료 정리」(`pastor-material-import`)를 안내한다. 설교 정리를 계속하면 `bible.enabled: false` 로 둔다
+  「자료 정리」(`a4p-material-import`)를 안내한다. 설교 정리를 계속하면 `bible.enabled: false` 로 둔다
   (일반 문서에서 숫자를 성경구절로 잘못 읽는 일을 막는다 — 바꾸고 싶으시면 말씀하시면 된다).
 - 빈 값이면 `d_axis.ask` 문구로 한 번 여쭙는다.
 

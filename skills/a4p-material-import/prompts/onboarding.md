@@ -137,6 +137,14 @@ python3 scripts/parse_word_source.py "{볼트}/{recommended}" --material --brief
 `materials.file_types`(기본 목록 — 한글·워드·PDF·파워포인트·엑셀·CSV·ODT·EPUB·HTML·RTF·DOC·MD·TXT) · `bible.enabled`(D축이 Discipline 이면 `false`).
 설교 정리 설정의 다른 값(`input`·`output`·`sermon_kinds`·`naming`)은 건드리지 않는다.
 
+**설정 파일 쓰기** — 「OK 저장」을 받은 뒤 한 명령으로 쓴다(스크립트 소스를 열어 설정 모양을 찾지 않는다 — 아래가 전부다):
+- 설정이 없으면 `python3 scripts/config_loader.py`(인자 없이)가 내놓는 기본 설정에서 시작해 이 값만 채워 `{config}` 에 쓴다:
+  `vault.path` · `materials.sources`(폴더를 고르셨으면 `["폴더"]`, 그때그때면 `[]`) · `materials.main_folder` · `materials.fragment_folder` ·
+  질문 1-1 의 세 값(`materials.main_note_pattern` · `materials.title_source` · `materials.date_fallback`) · `materials.route` ·
+  분류를 쓰면 `classification.use_word: true` · `classification.d_axis`·`d_label` · D축이 Discipline 이면 `bible.enabled: false`.
+  분류 목록 네 개는 비워 둔다 — 바로 뒤 `--fill-config` 가 대시보드 전체를 넣는다.
+- 설정이 있으면 그 파일을 파이썬 한 번으로 열어 위 `materials.*` 값만 바꿔 다시 쓴다(설교 정리 값과 분류 목록은 건드리지 않는다).
+
 **분류 목록은 손으로 옮겨 적지 않는다.** 설정을 쓴 바로 뒤(또는 설정이 이미 있으면 「OK 저장」 뒤) 분류표 전체를 스크립트로 넣는다:
 
 ```bash

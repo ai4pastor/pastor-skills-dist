@@ -50,7 +50,7 @@ python3 scripts/paths.py --ensure
 ### B-1. 준비 확인
 
 ```bash
-python3 scripts/config_loader.py "{config}"
+python3 scripts/config_loader.py "{config}" --brief      # 허용 목록은 개수만 — 목록은 B-4 에서 --word-list
 python3 scripts/scan_inputs.py "{입력 경로}" --config "{config}" --mode material
 ```
 
@@ -84,57 +84,67 @@ python3 scripts/extract_text.py "{파일 경로}" --brief
 
 여러 편이면 **첫 편만** 끝까지 분석해 모양을 먼저 보여 드린다(한 편이면 이것이 곧 마지막 승인이다).
 
-1. 첫 편을 B-4 ②~④대로 분석해 `chunk-01.json` 두 개(조각·분류)에 저장한다.
+1. 첫 편을 B-4 ②대로 분석해 `{fragments_dir}/chunk-01.json` **파일 하나**에 저장한다(조각과 분류를 함께 — B-4 ③ 형식).
 2. ```bash
-   python3 scripts/build_notes.py "{첫 편 경로}" --mode material --config "{config}" \
-     --fragments "{fragments_dir}" --word "{word_dir}" --show-form --review
+   python3 scripts/build_notes.py "{첫 편 경로}" --mode material --config "{config}" --chunks "{fragments_dir}" --show-form --review
    ```
 3. `form_preview`(자료 노트 + 조각 2개의 실제 모양)와 `review` 결과를 보여 드리고 선택지로 여쭙는다:
    「이 틀로 나머지 진행」 / 「조각을 고치고 싶다」 / 「분류·태그를 고치고 싶다」.
    고칠 점은 **나만의 규칙**(`custom_rules`)에 그 말씀대로 적고 견본을 다시 만든다(스킬 파일은 고치지 않는다).
 
-### B-4. 나머지 분석 (5편씩 묶어서)
+### B-4. 나머지 분석 (5편까지 한 묶음)
 
-남은 자료를 5편 안팎으로 묶어 묶음마다 ①~④(chunk-02, 03, …). 질문 없이 `10/50편 정리 중…` 한 줄만 알린다.
+**도구는 적게 부른다** — 도구를 부를 때마다 앞 대화 전체를 다시 읽어 토큰이 는다. 묶음마다 추출은 한 명령,
+저장은 파일 하나, 제목 대조와 미리보기는 한 명령으로 한다. 편마다 따로 추출하거나 파일을 나눠 쓰지 않는다.
 
-**① 추출** — B-2 캐시를 쓴다.
+남은 자료를 5편까지 한 묶음으로(chunk-02, 03, …). 질문 없이 `10/50편 정리 중…` 한 줄만 알린다.
+
+**① 추출** — 묶음의 자료를 한 명령으로 함께 뽑는다(B-2 캐시를 쓴다 · 긴 자료는 B-2 대로):
+`for f in "{자료 1}" "{자료 2}"; do python3 scripts/extract_text.py "$f"; done`
 
 **② 분석 (한 편에 한 번)** — 본문을 **한 번만** 읽고 함께 만든다:
 - `prompts/split_material.md` 규칙 그대로 조각 분해(💡 사례 판별 · 「본 자료 적용:」 짝 · 조각마다 World 1개)
 - 분류를 쓰면 `prompts/word_classify.md` 규칙 그대로 자료 전체 분류(D축 뜻은 `classification.d_axis`, Route 는 「입력」 성격)
+- 분류 목록은 `python3 scripts/config_loader.py "{config}" --word-list` 로 **세션에 한 번만** 본다(대시보드 묶음째 몇 줄 — 대분류 > 소분류 · D 절). 설정 파일·분류표·JSON 을 통째로 열지 않는다(토큰 절약).
+  값은 그 목록의 글자 그대로 — 앞 표지(📩·🏷️·📝·🔖)는 적지 않아도 저장할 때 대시보드 글자로 붙는다.
+  규칙 문서 두 개와 분류 목록은 첫 분석 때 **한 명령으로** 함께 읽는다(`cat` 두 개 + `--word-list`).
 - `custom_rules_exists: true`면 그 파일을 먼저 읽고 덧입힌다.
 
-**③ 제목 대조** — `python3 scripts/list_fragments.py --mode material --config "{config}" --match-file "{초안 JSON}" --extra "{fragments_dir}"`
-→ 의미가 같은 기존 제목이 있으면 **그 제목을 글자 그대로** 쓴다.
-
-**④ 저장** — `{fragments_dir}/chunk-NN.json`:
+**③ 저장** — `{fragments_dir}/chunk-NN.json` **파일 하나**(조각과 분류를 함께):
 
 ```json
 {
-  "{입력 파일명}": [
-    {
-      "title": "명제형 조각 제목",
-      "kind": "argument|exposition|application|illustration|quote|doctrine",
-      "bullets": ["본문 근거가 있는 개조식 글머리"],
-      "world": ["허용 목록 값 1개 — 조각 내용에 맞게"],
-      "doctrine": ["허용 목록 값 0~3개"],
-      "tags": ["한단어태그 3~8개"]
-    }
-  ]
+  "{입력 파일명}": {
+    "fragments": [
+      {
+        "title": "명제형 조각 제목",
+        "kind": "argument|exposition|application|illustration|quote|doctrine",
+        "bullets": ["본문 근거가 있는 개조식 글머리"],
+        "world": ["허용 목록 값 1개 — 조각 내용에 맞게"],
+        "doctrine": ["허용 목록 값 0~3개"],
+        "tags": ["한단어태그 3~8개"]
+      }
+    ],
+    "word": { "world": ["1개"], "outcome": ["1개"], "route": ["1개"], "doctrine": ["3~6개 또는 빈 배열"], "tags": ["3~8개"] }
+  }
 }
 ```
 
-O·R 은 넣지 않는다 — 스크립트가 자료 노트 값으로 채운다. 분류를 쓰면 `{word_dir}/chunk-NN.json`:
+조각의 O·R 은 넣지 않는다 — 스크립트가 자료 노트 값으로 채운다. 분류를 쓰지 않으면 `word` 는 뺀다.
 
-```json
-{ "{입력 파일명}": { "world": ["1개"], "outcome": ["1개"], "route": ["1개"], "doctrine": ["3~6개 또는 빈 배열"], "tags": ["3~8개"] } }
+**④ 제목 대조 + 미리보기 (한 명령)** — 저장한 청크의 제목을 기존 조각과 대조하고 바로 B-5 미리보기까지:
+
+```bash
+python3 scripts/list_fragments.py --mode material --config "{config}" --match-file "{fragments_dir}/chunk-NN.json" --extra "{fragments_dir}" \
+  && python3 scripts/build_notes.py "{입력 경로}" --mode material --config "{config}" --chunks "{fragments_dir}" --resume --review
 ```
+
+의미가 같은 기존 제목이 있으면 **그 제목을 글자 그대로** 쓰도록 그 조각만 청크에서 고친다. 고칠 것이 없으면 그대로 B-5 로.
 
 ### B-5. 미리보기 + 자동 검토
 
 ```bash
-python3 scripts/build_notes.py "{입력 경로}" --mode material --config "{config}" \
-  --fragments "{fragments_dir}" --word "{word_dir}" --resume --review
+python3 scripts/build_notes.py "{입력 경로}" --mode material --config "{config}" --chunks "{fragments_dir}" --resume --review
 ```
 
 - 보여 드릴 것: 만들어질 파일 수, 충돌, 건너뜀, 재개로 건너뜀, 경고.
@@ -148,12 +158,11 @@ python3 scripts/build_notes.py "{입력 경로}" --mode material --config "{conf
 ### B-6. 승인 후 쓰기
 
 ```bash
-python3 scripts/build_notes.py "{입력 경로}" --mode material --config "{config}" \
-  --fragments "{fragments_dir}" --word "{word_dir}" --resume --write --approve WRITE
+python3 scripts/build_notes.py "{입력 경로}" --mode material --config "{config}" --chunks "{fragments_dir}" --resume --write --approve WRITE
 ```
 
 「고칠 것」이 남아 있으면 `blocked_review`로 멈춘다 — 목록을 보고 「이대로 진행」을 고르셨을 때만 `--accept-review`.
-충돌 건너뛰기를 승인받았다면 `--skip-conflicts`. 출력의 `manifest` 경로를 기억한다.
+충돌 건너뛰기를 승인받았다면 `--skip-conflicts`. 출력의 `manifest` 경로를 기억한다. 쓰기와 B-7 검증은 한 명령으로 이어 붙여도 된다(`&&`).
 
 ### B-7. 검증 (필수)
 

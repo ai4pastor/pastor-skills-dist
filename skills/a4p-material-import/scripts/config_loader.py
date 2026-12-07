@@ -335,5 +335,41 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8")  # 윈도우에서 파이프로 실행돼도 한글·기호를 출력 (cp949 함정)
     except (AttributeError, ValueError):
         pass
-    cfg = load_config(sys.argv[1]) if len(sys.argv) > 1 else default_config()
-    print(json.dumps(cfg, ensure_ascii=False, indent=2))
+    flags = {a for a in sys.argv[1:] if a.startswith("--")}
+    paths = [a for a in sys.argv[1:] if not a.startswith("--")]
+    cfg = load_config(paths[0]) if paths else default_config()
+    if "--word-list" in flags:
+        # 분류할 때 볼 허용 목록을 짧게 — 대시보드가 있으면 묶음(대분류·D 절)째, 없으면 설정 목록 그대로.
+        # 값은 표지 없이 적어도 노트를 만드는 스크립트가 대시보드 글자로 되돌려 저장한다.
+        text = ""
+        cls = cfg.get("classification") or {}
+        note = Path(str((cfg.get("vault") or {}).get("path") or "")).expanduser() / str(cls.get("source_note") or "")
+        if cls.get("source_note") and note.is_file():
+            try:
+                sys.path.insert(0, str(Path(__file__).resolve().parent))
+                from parse_word_source import compact_lists  # 설교·자료 정리 스킬에만 있는 파일
+                text = compact_lists(note, cls)
+            except ImportError:
+                text = ""
+        if not text:
+            def bare(values):
+                return " · ".join(re.sub(r"^[^\w]+", "", str(v).replace("\ufe0f", "")).strip() for v in values)
+            text = "\n".join([
+                f"World(1개): {bare(cls.get('world_values') or [])}",
+                f"Outcome(1개): {bare(cls.get('outcome_values') or [])}",
+                f"Route(1개): {bare(cls.get('route_values') or [])}",
+                f"D({cls.get('d_axis', 'Doctrine')} — {cls.get('d_label') or ''}, 3~6개 또는 빈 배열): "
+                f"{bare(cls.get('doctrine_values') or [])}",
+                "(값은 이 목록의 글자 그대로 — 앞 표지 📩·🏷️·📝·🔖 는 적지 않아도 저장할 때 붙는다)",
+            ])
+        print(text)
+    elif "--brief" in flags:
+        # 설정 확인용 — 허용 목록은 개수만(목록 전체는 --word-list). 대화에 남는 출력이 짧을수록 토큰이 적다.
+        brief = json.loads(json.dumps(cfg))
+        for key in ("world_values", "outcome_values", "route_values", "doctrine_values"):
+            values = (brief.get("classification") or {}).get(key)
+            if isinstance(values, list):
+                brief["classification"][key] = f"{len(values)}개 (목록은 --word-list)"
+        print(json.dumps(brief, ensure_ascii=False, indent=1))
+    else:
+        print(json.dumps(cfg, ensure_ascii=False, indent=2))

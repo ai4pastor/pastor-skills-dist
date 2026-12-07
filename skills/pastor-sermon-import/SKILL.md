@@ -45,7 +45,7 @@ description: 목회자의 기존 설교 파일(한글 .hwp/.hwpx · 워드 .docx
    - 분류표에서 **강의 표준 프리셋**을 고르면 `data/word_preset.a4p.json`을 읽어 허용 목록을 채운다(고른 뒤에만).
 2. 답변으로 config JSON을 구성한다(`examples/config.example.json`과 같은 형식). D축이 Discipline 이면 `bible.enabled: false` 로 둔다.
 3. 완성된 config 미리보기를 보여주고 "OK 저장" 승인을 받아 `{config}`에 저장한다.
-4. `python3 scripts/config_loader.py "{config}"`로 유효성을 확인한다.
+4. `python3 scripts/config_loader.py "{config}" --brief`로 유효성을 확인한다(허용 목록은 개수만).
 5. 설교 한 편으로 아래 Step 3(견본)까지 보여 드린다.
 
 터미널에 익숙한 목사님이라면 `python3 scripts/setup_profile.py` 대화형 위저드를 대신 안내해도 된다.
@@ -65,7 +65,7 @@ python3 scripts/paths.py --ensure
 ### Step 1. 준비 확인
 
 ```bash
-python3 scripts/config_loader.py "{config}"
+python3 scripts/config_loader.py "{config}" --brief      # 허용 목록은 개수만 — 목록은 Step 4 에서 --word-list
 python3 scripts/scan_inputs.py "{입력 경로}" --config "{config}"
 ```
 
@@ -90,11 +90,10 @@ JSON의 `text`가 분석할 본문이다. 원본은 읽기 전용이고, 결과�
 
 여러 편을 정리할 때는 **첫 편만** 끝까지 분석해 실제 노트 모양을 먼저 보여 드린다(한 편이면 이것이 곧 마지막 승인이다).
 
-1. 첫 편을 Step 4 ②~④대로 분석해 `{fragments_dir}/chunk-01.json`·`{word_dir}/chunk-01.json` 에 저장한다.
+1. 첫 편을 Step 4 ②대로 분석해 `{fragments_dir}/chunk-01.json` **파일 하나**에 저장한다(조각과 분류를 함께 — Step 4 ③ 형식).
 2. 그 파일 하나로 미리보기를 돌린다:
    ```bash
-   python3 scripts/build_notes.py "{첫 편 경로}" --config "{config}" \
-     --fragments "{fragments_dir}" --word "{word_dir}" --show-form --review
+   python3 scripts/build_notes.py "{첫 편 경로}" --config "{config}" --chunks "{fragments_dir}" --show-form --review
    ```
 3. `form_preview`(메인 노트 + 조각 2개의 실제 모양)와 `review`(자동 검토) 결과를 보여 드리고 선택지로 여쭙는다:
    「이 틀로 나머지 진행」 / 「조각을 고치고 싶다」 / 「분류·태그를 고치고 싶다」.
@@ -106,49 +105,54 @@ JSON의 `text`가 분석할 본문이다. 원본은 읽기 전용이고, 결과�
 남은 원고를 **5편 안팎의 묶음**으로 나눠 묶음마다 ①~④를 처리한다(chunk-02, 03, …). 묶음이 끝나면 결과가 파일로
 저장돼 있으니 그 원고들은 잊고 다음 묶음으로 — 질문 없이 `10/50편 정리 중…` 한 줄만 알린다.
 
-**① 추출** — Step 2 캐시를 쓴다.
+**도구는 적게 부른다** — 도구를 부를 때마다 앞 대화 전체를 다시 읽어 토큰이 는다. 묶음마다 추출은 한 명령,
+저장은 파일 하나, 제목 대조와 미리보기는 한 명령으로 한다.
+
+**① 추출** — 묶음의 원고를 한 명령으로 함께 뽑는다(Step 2 캐시를 쓴다):
+`for f in "{원고 1}" "{원고 2}"; do python3 scripts/extract_text.py "$f"; done`
 
 **② 분석 (한 편에 한 번)** — 본문을 **한 번만** 읽고 함께 만든다:
 - `prompts/split_fragments.md` 규칙 그대로 조각 분해 — 💡 예화 판별·「본 설교 적용:」 짝 포함
 - `use_word: true`면 `prompts/word_classify.md` 규칙 그대로 설교 전체 분류(D축 뜻은 `classification.d_axis`)
+- 분류 목록은 `python3 scripts/config_loader.py "{config}" --word-list` 로 **세션에 한 번만** 본다(대시보드 묶음째 몇 줄 — 대분류 > 소분류 · D 절). 설정 파일·분류표·JSON 을 통째로 열지 않는다(토큰 절약).
+  값은 그 목록의 글자 그대로 — 앞 표지(📩·🏷️·📝·🔖)는 적지 않아도 저장할 때 대시보드 글자로 붙는다.
 - `custom_rules_exists: true`면 그 파일을 먼저 읽고 문체·구성 규칙 위에 덧입힌다.
 
-**③ 제목 대조** — 묶음의 조각 제목 초안들을 `{"titles": [...]}` JSON으로 모아 근접 후보만 받는다:
-
-```bash
-python3 scripts/list_fragments.py --config "{config}" --match-file "{초안 JSON}" --extra "{fragments_dir}"
-```
-
-의미가 같은 기존 제목이 있으면 **그 제목을 글자 그대로** 쓴다. 기존 조각이 적으면 `--match-file` 없이 전체 목록을 직접 대조한다.
-
-**④ 저장** — `{fragments_dir}/chunk-NN.json`:
+**③ 저장** — `{fragments_dir}/chunk-NN.json` **파일 하나**(조각과 분류를 함께):
 
 ```json
 {
-  "{입력 파일명 또는 절대경로}": [
-    {
-      "title": "명제형 조각 제목",
-      "kind": "argument|exposition|illustration|application|doctrine",
-      "bullets": ["본문 근거가 있는 개조식 글머리"],
-      "doctrine": ["허용 목록 안의 값 0~3개"],
-      "tags": ["한단어태그 3~8개"]
-    }
-  ]
+  "{입력 파일명 또는 절대경로}": {
+    "fragments": [
+      {
+        "title": "명제형 조각 제목",
+        "kind": "argument|exposition|illustration|application|doctrine",
+        "bullets": ["본문 근거가 있는 개조식 글머리"],
+        "doctrine": ["허용 목록 안의 값 0~3개"],
+        "tags": ["한단어태그 3~8개"]
+      }
+    ],
+    "word": { "world": ["1개"], "outcome": ["1개"], "route": ["1개"], "doctrine": ["3~6개 또는 빈 배열"], "tags": ["3~8개"] }
+  }
 }
 ```
 
-조각의 W·O·R 은 넣지 않는다 — 스크립트가 조각용 World·메인 노트의 O·R 로 채운다.
-`{word_dir}/chunk-NN.json`(`use_word: false`면 만들지 않는다):
+조각의 W·O·R 은 넣지 않는다 — 스크립트가 조각용 World·메인 노트의 O·R 로 채운다. `use_word: false`면 `word` 는 뺀다.
+(옛 방식 — 조각 `{fragments_dir}` · 분류 `{word_dir}` 두 파일을 `--fragments`·`--word` 로 — 도 그대로 동작한다.)
 
-```json
-{ "{입력 파일명 또는 절대경로}": { "world": ["1개"], "outcome": ["1개"], "route": ["1개"], "doctrine": ["3~6개 또는 빈 배열"], "tags": ["3~8개"] } }
+**④ 제목 대조 + 미리보기 (한 명령)** — 저장한 청크의 제목을 기존 조각과 대조하고 바로 Step 5 미리보기까지:
+
+```bash
+python3 scripts/list_fragments.py --config "{config}" --match-file "{fragments_dir}/chunk-NN.json" --extra "{fragments_dir}" \
+  && python3 scripts/build_notes.py "{입력 경로}" --config "{config}" --chunks "{fragments_dir}" --resume --review
 ```
+
+의미가 같은 기존 제목이 있으면 **그 제목을 글자 그대로** 쓰도록 그 조각만 청크에서 고친다. 고칠 것이 없으면 그대로 Step 5 로.
 
 ### Step 5. 미리보기 + 자동 검토 ★
 
 ```bash
-python3 scripts/build_notes.py "{입력 경로}" --config "{config}" \
-  --fragments "{fragments_dir}" --word "{word_dir}" --resume --review
+python3 scripts/build_notes.py "{입력 경로}" --config "{config}" --chunks "{fragments_dir}" --resume --review
 ```
 
 - 보여 드릴 것: 만들어질 파일 수, 구분별 편수(`by_sermon_kind`), 충돌(`conflicts`), **병합 대상(`merges`)**, 건너뜀, 재개로 건너뜀(`resumed`), 경고.
@@ -166,8 +170,7 @@ python3 scripts/build_notes.py "{입력 경로}" --config "{config}" \
 목사님이 명시적으로 승인한 경우에만:
 
 ```bash
-python3 scripts/build_notes.py "{입력 경로}" --config "{config}" \
-  --fragments "{fragments_dir}" --word "{word_dir}" --resume \
+python3 scripts/build_notes.py "{입력 경로}" --config "{config}" --chunks "{fragments_dir}" --resume \
   --write --approve WRITE
 ```
 

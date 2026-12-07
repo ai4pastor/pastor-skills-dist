@@ -17,7 +17,7 @@
 
 ```bash
 python3 scripts/paths.py --ensure
-python3 scripts/config_loader.py "{config}"      # config_exists 가 true 일 때
+python3 scripts/config_loader.py "{config}" --brief      # config_exists 가 true 일 때 (허용 목록은 개수만)
 ```
 
 - 설정이 있고 `vault.path`·분류(`classification.use_word`)가 채워져 있으면 → **질문 1~3만**(1-1 이름 규칙 포함) 하고 확인으로 간다(설교 정리 설정을 함께 쓴다).
@@ -92,7 +92,7 @@ python3 scripts/guess_naming.py "{자료 폴더}" --mode material
 
 ```bash
 python3 scripts/find_word_template.py "{볼트}"        # word_notes 가 비었거나 1번이 템플릿일 때
-python3 scripts/parse_word_source.py "{볼트}/{recommended}" --material
+python3 scripts/parse_word_source.py "{볼트}/{recommended}" --material --brief    # 값 목록 대신 개수·추천·D축
 ```
 
 - 1번 후보는 `find_word_template.py` 의 `recommended`(대시보드가 있으면 늘 대시보드 — 인박스·910 PKM 어디에 있든)다.
@@ -144,4 +144,4 @@ python3 scripts/parse_word_source.py "{볼트}/{분류표}" --fill-config "{conf
 ```
 
 출력의 `summary` 를 한 줄로 알리고, `ask`(분류표에 없는 값)가 있으면 그 값만 다시 고르게 한다.
-저장 뒤 `python3 scripts/config_loader.py "{config}"` 로 확인하고, 자료 한 편으로 SKILL.md B-3(견본)까지 보여 드린다.
+저장 뒤 `python3 scripts/config_loader.py "{config}" --brief` 로 확인하고, 자료 한 편으로 SKILL.md B-3(견본)까지 보여 드린다.

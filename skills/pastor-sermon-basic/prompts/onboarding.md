@@ -306,8 +306,10 @@ python3 scripts/find_word_template.py "{볼트}"
 ### 1번 — 목사님 분류표를 쓴다
 
 ```bash
-python3 scripts/parse_word_source.py "{볼트}/{recommended}" --sermon-only
+python3 scripts/parse_word_source.py "{볼트}/{recommended}" --sermon-only --brief
 ```
+
+`--brief` 는 값 목록 대신 개수·추천·D축만 돌려준다(값 전체는 STEP 8 의 `--fill-config` 가 설정에 넣는다 — 여기서 목록을 펼치지 않는다).
 
 **허용 목록은 분류표 전체다.** 설교 정리와 자료 정리가 같은 목록을 함께 쓴다 — 자료 정리는 자료 내용에 맞는 영역을 전체에서 고른다.
 `sermon_subset` 은 설교에 붙일 값을 **권하는** 데만 쓴다(목록을 줄이지 않는다).
@@ -430,7 +432,7 @@ python3 scripts/parse_word_source.py "{볼트}/{분류표}" --fill-config "{conf
 
 저장 후:
 
-1. `python3 scripts/config_loader.py "{config}"` 로 유효성 확인 — 오류가 나면 그 줄을 고쳐 다시(목사님께 영어 오류를 그대로 보이지 않는다).
+1. `python3 scripts/config_loader.py "{config}" --brief` 로 유효성 확인 — 오류가 나면 그 줄을 고쳐 다시(목사님께 영어 오류를 그대로 보이지 않는다).
 2. STEP 9 로.
 
 ---

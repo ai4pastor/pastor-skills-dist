@@ -485,6 +485,61 @@ def fill_config(config_path: Path, parsed: dict, note_path: Path, d_info: dict, 
     return report
 
 
+def _bare(value: object) -> str:
+    """「📩 101 조직신학」 → 「101 조직신학」 — 짧은 목록용(저장할 때 스크립트가 표지를 되돌린다)."""
+    return re.sub(r"^[^\w]+", "", strip_vs(nfc(str(value)))).strip()
+
+
+def compact_lists(note_path: Path, cls: dict | None = None) -> str:
+    """분류할 때 볼 허용 목록을 몇 줄로 — 대시보드의 묶음(대분류 > 소분류 · D 절)을 그대로 보여 고르기 쉽게.
+
+    값 앞의 표지는 빼고 보인다(토큰 절약). 모델이 표지 없이 적어도 build_notes 가 허용 목록(대시보드 글자)으로
+    되돌려 저장하므로 링크는 대시보드·값 노트와 같다.
+    """
+    text = Path(note_path).read_text(encoding="utf-8", errors="ignore")
+    prefixes = dict(DEFAULT_PREFIXES)
+    parsed = parse_template(text, prefixes) if is_template(text) else parse(text, prefixes)
+    axes = parsed.get("axes") or {}
+    cls = cls or {}
+    found_d = detect_d_axis(text)
+    d_axis = cls.get("d_axis") or found_d.get("d_axis") or "Doctrine"
+    d_label = cls.get("d_label") or found_d.get("d_label") or ""
+    lines: list[str] = []
+    world = axes.get("world") or {}
+    groups = [g for g in world.get("groups") or [] if g.get("values")]
+    if groups and any(str(g.get("major") or "").strip() for g in groups):
+        parts = [f"{_bare(g['major'])} > {' · '.join(_bare(v) for v in g['values'])}" for g in groups]
+        lines.append("World(1개 — 대분류 > 소분류 가운데 소분류 하나): " + " | ".join(parts))
+    else:
+        lines.append("World(1개): " + " · ".join(_bare(v) for v in world.get("values") or []))
+    lines.append("Outcome(1개): " + " · ".join(_bare(v) for v in (axes.get("outcome") or {}).get("values") or []))
+    lines.append("Route(1개): " + " · ".join(_bare(v) for v in (axes.get("route") or {}).get("values") or []))
+    doctrine = axes.get("doctrine") or {}
+    dgroups = [g for g in doctrine.get("groups") or [] if g.get("values")]
+    head = f"D({d_axis} — {d_label}, 3~6개 또는 빈 배열)"
+    if dgroups:
+        lines.append(head + ": " + " | ".join(
+            f"{g['section']}: {' · '.join(_bare(v) for v in g['values'])}" for g in dgroups))
+    else:
+        lines.append(head + ": " + " · ".join(_bare(v) for v in doctrine.get("values") or []))
+    lines.append("(값은 이 목록의 글자 그대로 — 앞 표지 📩·🏷️·📝·🔖 는 적지 않아도 저장할 때 대시보드 글자로 붙는다)")
+    return "\n".join(lines)
+
+
+def brief(result: dict) -> dict:
+    """화면·대화에 남길 출력을 짧게 — 축마다 값 목록 대신 개수(묶음은 이름과 개수)."""
+    out = json.loads(json.dumps(result))
+    for entry in (out.get("axes") or {}).values():
+        values = entry.pop("values", None)
+        if isinstance(values, list):
+            entry["count"] = len(values)
+        entry.pop("major_values", None)
+        if isinstance(entry.get("groups"), list):
+            entry["groups"] = [{"name": str(g.get("major") or g.get("section") or ""),
+                                "count": len(g.get("values") or [])} for g in entry["groups"]]
+    return out
+
+
 EXPLAIN = """스킬이 분류 노트에서 찾는 모양
 
     World 소분류   [[📩 201 청소년부 설교]]     (접두어 "📩 ")
@@ -516,6 +571,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--fill-config", default="", metavar="CONFIG",
                         help="분류표 값 전체를 글자 그대로 설정 허용 목록에 넣는다(기본은 미리보기)")
     parser.add_argument("--approve", default="", help="--fill-config 를 실제로 쓰려면 WRITE")
+    parser.add_argument("--brief", action="store_true",
+                        help="값 목록 대신 개수만(추천·D축·개수는 그대로) — 대화에 남는 출력을 줄인다")
+    parser.add_argument("--compact", action="store_true",
+                        help="분류할 때 볼 허용 목록을 몇 줄 글로(대분류 > 소분류 · D 절, 표지 없이)")
     args = parser.parse_args(argv[1:])
 
     if args.explain:
@@ -538,6 +597,9 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"error": f"노트를 찾을 수 없습니다: {path}"}, ensure_ascii=False))
         return 1
     text = path.read_text(encoding="utf-8", errors="ignore")
+    if args.compact:
+        print(compact_lists(path))
+        return 0
 
     if args.generic:
         result = parse_generic(text)
@@ -579,9 +641,12 @@ def main(argv: list[str]) -> int:
         report["source_kind"] = result.get("source_kind", "")
         if result.get("note_template"):
             report["note_template"] = result["note_template"]
+        if report.get("status") == "unchanged":
+            # 바뀔 것이 없으면 한 줄 — 정리할 때마다 도는 확인이라 짧게
+            report = {"status": "unchanged", "summary": report["summary"], "source_note": report["source_note"]}
         print(json.dumps({"fill_config": report}, ensure_ascii=False, indent=2))
         return 1 if report.get("error") else 0
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(brief(result) if args.brief else result, ensure_ascii=False, indent=2))
     return 0
 
 

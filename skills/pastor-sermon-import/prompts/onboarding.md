@@ -111,7 +111,7 @@ python3 scripts/guess_naming.py "{설교 폴더}"
 (WORD 생성기 템플릿에는 OpenAI 키가 들어 있다 · `do_not_open`). 값은 스크립트 출력만 쓴다.
 
 ```bash
-python3 scripts/parse_word_source.py "{노트 경로}" --sermon-only
+python3 scripts/parse_word_source.py "{노트 경로}" --sermon-only --brief    # 값 목록 대신 개수·추천·D축
 ```
 
 **허용 목록은 분류표 전체다**(자료 정리와 함께 쓴다) — 설정을 저장한 뒤 손으로 옮겨 적지 말고

@@ -84,23 +84,34 @@ def similarity(a: str, b: str) -> float:
     return max(ratio, jaccard)
 
 
-def extra_titles(path: Path) -> list[str]:
-    """fragments 형식 JSON(파일 또는 폴더)에서 이번 배치가 이미 지은 제목을 모은다."""
+def chunk_titles(data: object) -> list[str]:
+    """청크 JSON 의 조각 제목 — 옛 형식({원고: [조각…]})과 한 파일 형식({원고: {"fragments": […], "word": {…}}}) 둘 다."""
+    titles: list[str] = []
+    if not isinstance(data, dict):
+        return titles
+    for entries in data.values():
+        if isinstance(entries, dict):
+            entries = entries.get("fragments")
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
+            if isinstance(item, dict) and str(item.get("title") or "").strip():
+                titles.append(nfc(str(item["title"]).strip()))
+    return titles
+
+
+def extra_titles(path: Path, skip: Path | None = None) -> list[str]:
+    """청크 JSON(파일 또는 폴더)에서 이번 배치가 이미 지은 제목을 모은다(지금 대조하는 파일 자신은 뺀다)."""
     files = sorted(path.glob("*.json")) if path.is_dir() else [path]
     titles: list[str] = []
     for file in files:
+        if skip is not None and file.resolve() == skip.resolve():
+            continue
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        if not isinstance(data, dict):
-            continue
-        for entries in data.values():
-            if not isinstance(entries, list):
-                continue
-            for item in entries:
-                if isinstance(item, dict) and str(item.get("title") or "").strip():
-                    titles.append(nfc(str(item["title"]).strip()))
+        titles.extend(chunk_titles(data))
     return titles
 
 
@@ -109,19 +120,22 @@ def load_drafts(match_file: str | None, inline: list[str]) -> list[str]:
     if match_file:
         data = json.loads(Path(match_file).expanduser().read_text(encoding="utf-8"))
         raw = data.get("titles") if isinstance(data, dict) else data
+        if raw is None and isinstance(data, dict):
+            # 청크 파일을 그대로 받는다 — 제목 초안 파일을 따로 쓰지 않게(도구 호출 줄이기)
+            raw = chunk_titles(data)
         if not isinstance(raw, list):
-            raise ValueError('match file must be {"titles": [...]} or a JSON array of titles')
+            raise ValueError('match file must be {"titles": [...]}, a JSON array of titles, or a chunk JSON')
         drafts.extend(nfc(str(t).strip()) for t in raw if str(t).strip())
     return list(dict.fromkeys(drafts))
 
 
 def match(config: dict, drafts: list[str], top: int, threshold: float, extra: str | None,
-          mode: str = "sermon") -> dict:
+          mode: str = "sermon", match_file: str | None = None) -> dict:
     base = collect(config, limit=1_000_000, sort="name", mode=mode)
     corpus = list(base["titles"])
     extra_count = 0
     if extra:
-        added = extra_titles(Path(extra).expanduser())
+        added = extra_titles(Path(extra).expanduser(), Path(match_file).expanduser() if match_file else None)
         extra_count = len(added)
         corpus.extend(added)
     corpus = list(dict.fromkeys(corpus))
@@ -151,7 +165,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--sort", choices=["mtime", "name"], default="name")
     parser.add_argument("--match", action="append", default=[],
                         help="제목 초안 — 근접 후보만 반환 (반복 가능)")
-    parser.add_argument("--match-file", help='제목 초안 JSON — {"titles": [...]} 또는 배열')
+    parser.add_argument("--match-file", help='제목 초안 JSON — {"titles": [...]} · 배열 · 또는 청크 JSON 그대로')
     parser.add_argument("--top", type=int, default=5, help="초안당 후보 수 (매치 모드)")
     parser.add_argument("--threshold", type=float, default=0.55, help="후보 최소 유사도 (매치 모드)")
     parser.add_argument("--extra", help="이번 배치 청크 JSON(파일/폴더)의 제목도 대조에 포함")
@@ -165,7 +179,7 @@ def main(argv: list[str]) -> int:
         if not drafts:
             print("no draft titles to match", file=sys.stderr)
             return 2
-        print(json.dumps(match(config, drafts, args.top, args.threshold, args.extra, args.mode),
+        print(json.dumps(match(config, drafts, args.top, args.threshold, args.extra, args.mode, args.match_file),
                          ensure_ascii=False, indent=2))
         return 0
 

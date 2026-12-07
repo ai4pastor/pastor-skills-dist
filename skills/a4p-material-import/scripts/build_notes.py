@@ -212,6 +212,25 @@ def load_injection(path: str | None, notes: list[str] | None = None) -> dict[str
     return merged
 
 
+def split_chunks(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """한 파일에 조각과 분류를 함께 담은 청크 → (조각, 분류) 두 사전.
+
+    {"원고.hwp": {"fragments": [...], "word": {...}}} — 묶음마다 파일 하나만 쓰게 해서 도구 호출을 줄인다
+    (부를 때마다 앞 대화를 다시 읽어 토큰이 는다). 옛 형식({"원고.hwp": [...조각...]})도 그대로 받는다.
+    """
+    fragments: dict[str, Any] = {}
+    word: dict[str, Any] = {}
+    for key, value in data.items():
+        if isinstance(value, list):
+            fragments[key] = value
+        elif isinstance(value, dict):
+            if "fragments" in value:
+                fragments[key] = value.get("fragments") or []
+            if isinstance(value.get("word"), dict):
+                word[key] = value["word"]
+    return fragments, word
+
+
 def lookup_injection(data: dict[str, Any], source: Path) -> Any:
     return data.get(str(source)) or data.get(source.name)
 
@@ -988,6 +1007,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--config", help="config JSON path")
     parser.add_argument("--fragments", help="LLM 조각 분해 결과 JSON — 파일 또는 청크 JSON 폴더 (source 경로/파일명 → 조각 목록)")
     parser.add_argument("--word", help="LLM WORD 분류 제안 JSON — 파일 또는 청크 JSON 폴더 (source 경로/파일명 → 분류 객체)")
+    parser.add_argument("--chunks", help="조각+분류를 한 파일에 담은 청크 JSON — 파일 또는 폴더 "
+                                         "(source → {\"fragments\": [...], \"word\": {...}}) · 묶음마다 파일 하나")
     parser.add_argument("--write", action="store_true", help="write files; default is dry-run only")
     parser.add_argument("--approve", default="", help="must be WRITE for --write")
     parser.add_argument("--full", action="store_true", help="include generated content in dry-run JSON")
@@ -1000,6 +1021,10 @@ def main(argv: list[str]) -> int:
     notes: list[str] = []
     llm_fragments = load_injection(args.fragments, notes)
     llm_word = load_injection(args.word, notes)
+    if args.chunks:
+        chunk_fragments, chunk_word = split_chunks(load_injection(args.chunks, notes))
+        llm_fragments.update(chunk_fragments)
+        llm_word.update(chunk_word)
     try:
         plan = build_plan(Path(args.input).expanduser(), config, llm_fragments, llm_word,
                           resume=args.resume, use_cache=not args.no_cache, mode=args.mode)

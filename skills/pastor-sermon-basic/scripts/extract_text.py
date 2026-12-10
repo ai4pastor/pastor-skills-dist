@@ -8,6 +8,7 @@
 - .pdf                pypdfium2(처음 한 번 승인 설치) → pdftotext(있으면) → pypdf(옛 설치)
                       글자가 거의 없으면(스캔본) 글자 인식(OCR, 선택 설치)
 - .pptx .xlsx .csv .odt .epub .html .htm .rtf .doc   내장 리더 (doc_readers.py)
+- .pages              내장 리더 (iwork_reader.py — Pages 5 이후 · Pages '09 · 옛 미리보기 PDF). 꾸러미 폴더도 문서 하나
 - 사진(.png .jpg .jpeg .tif .tiff .bmp .webp)        글자 인식(OCR, 선택 설치)
 
 목회 현장의 원고는 워드만이 아니다. 한글과 PDF가 그만큼 많고, 클라우드에서 받은 자료는
@@ -40,7 +41,14 @@ TEXT_SUFFIXES = {".md", ".txt"}
 HWP_SUFFIXES = {".hwp", ".hwpx"}
 READER_SUFFIXES = {".docx", ".pptx", ".xlsx", ".csv", ".odt", ".epub", ".html", ".htm", ".rtf", ".doc"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
-SUPPORTED = TEXT_SUFFIXES | HWP_SUFFIXES | READER_SUFFIXES | IMAGE_SUFFIXES | {".pdf"}
+PAGES_SUFFIXES = {".pages"}
+SUPPORTED = TEXT_SUFFIXES | HWP_SUFFIXES | READER_SUFFIXES | IMAGE_SUFFIXES | PAGES_SUFFIXES | {".pdf"}
+# 폴더처럼 보이지만 문서 하나인 맥 꾸러미 — 원고를 훑을 때 안으로 들어가지 않는다(안의 미리보기 그림을
+# 「사진 원고」로 집지 않게). 이 가운데 .pages 꾸러미만 문서 하나로 읽는다.
+PACKAGE_SUFFIXES = {".pages", ".key", ".numbers", ".rtfd", ".app", ".bundle", ".framework", ".plugin",
+                    ".photoslibrary", ".photolibrary", ".musiclibrary", ".tvlibrary", ".imovielibrary",
+                    ".fcpbundle", ".logicx", ".band", ".playground", ".xcodeproj", ".xcworkspace", ".scriv",
+                    ".sparsebundle"}
 
 TEXT_ENCODINGS = ("utf-8", "utf-8-sig", "cp949", "euc-kr")
 # 페이지당 이만큼도 안 나오면 글자가 없는 스캔 이미지로 본다.
@@ -53,6 +61,37 @@ LONG_TEXT_CHARS = 20000
 MAX_FILE_BYTES = 200 * 1024 * 1024
 
 VENDOR = SCRIPTS / "vendor"
+
+
+def is_document_package(path: Path) -> bool:
+    """폴더로 저장된 Pages 문서(꾸러미)인가 — 파일 하나처럼 다룬다."""
+    return path.suffix.lower() in PAGES_SUFFIXES and path.is_dir()
+
+
+def is_source(path: Path) -> bool:
+    """읽을 원고 자리인가 — 보통 파일이거나 Pages 꾸러미 폴더."""
+    return path.is_file() or is_document_package(path)
+
+
+def iter_sources(root: Path):
+    """root 아래의 파일과 Pages 꾸러미 폴더 — 꾸러미(.pages·.key·.rtfd …) 안으로는 들어가지 않는다.
+
+    `Path.rglob("*")` 대신 쓴다. 꾸러미 폴더 안의 preview.jpg 가 사진 원고로, Index.zip 이 다른 문서로
+    잡히는 일을 막는다. 순서는 정하지 않는다(부르는 쪽이 정렬).
+    """
+    root = Path(root)
+    for current, dirs, files in os.walk(root):
+        base = Path(current)
+        keep = []
+        for name in dirs:
+            suffix = Path(name).suffix.lower()
+            if suffix in PAGES_SUFFIXES:
+                yield base / name
+            elif suffix not in PACKAGE_SUFFIXES:
+                keep.append(name)
+        dirs[:] = keep
+        for name in files:
+            yield base / name
 
 
 def use_vendor() -> None:
@@ -320,6 +359,32 @@ def extract_pdf(path: Path) -> tuple[str, str, int, list[str]]:
     return text, method, pages, warnings
 
 
+# ── Pages ──────────────────────────────────────────────────────────────────────
+
+def extract_pages(path: Path) -> tuple[str, str, list[str]]:
+    """Pages → (글자, 방법, 경고). 글이 없고 옛 미리보기 PDF 가 있으면 그것을 PDF 경로로 읽는다."""
+    from iwork_reader import preview_pdf, read_pages
+
+    text, method, warnings = read_pages(path)
+    if text.strip():
+        return text, method, warnings
+    data = preview_pdf(path)
+    if not data:
+        return text, method, warnings
+    # 미리보기 PDF 는 캐시 폴더에 내용 이름으로 둔다(지우지 않는다 — 같은 원고면 다시 쓴다).
+    copy = cache_dir() / "pages-preview" / f"{hashlib.sha256(data).hexdigest()}.pdf"
+    if not copy.is_file():
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes(data)
+    pdf_text, pdf_method, _pages, pdf_warnings = extract_pdf(copy)
+    return pdf_text, f"pages-preview-pdf:{pdf_method}", warnings + pdf_warnings + [
+        "pages_preview: Pages 문서 안의 미리보기 PDF로 읽었습니다 — 줄 나눔이 원고와 다를 수 있습니다."]
+
+
+PAGES_GUIDE = ("Pages에서 열어 '파일 → 다음으로 내보내기 → Word…'로 저장해 가져오세요. 원고가 그림으로 들어 있으면 "
+               "'… → PDF…'로 저장하시면 글자 인식으로 읽을 수 있습니다.")
+
+
 # ── 그 밖의 형식 ──────────────────────────────────────────────────────────────
 
 def extract_docx(path: Path) -> tuple[str, str]:
@@ -366,6 +431,9 @@ def extract(path: Path) -> dict[str, object]:
         text, method, pages, warnings = extract_pdf(path)
     elif suffix == ".docx":
         text, method = extract_docx(path)
+    elif suffix in PAGES_SUFFIXES:
+        text, method, notes = extract_pages(path)
+        warnings.extend(notes)
     elif suffix in IMAGE_SUFFIXES:
         import ocr_engine
         text, method = ocr_engine.ocr_image_file(path)
@@ -380,7 +448,7 @@ def extract(path: Path) -> dict[str, object]:
         if suffix in IMAGE_SUFFIXES:
             raise RuntimeError("사진에서 글자를 찾지 못했습니다. 글자가 선명하게 찍힌 사진인지 확인해 주세요.")
         hint = {".doc": "워드에서 열어 '다른 이름으로 저장 → Word 문서(*.docx)'로 저장해 주세요.",
-                ".hwp": HWP_GUIDE, ".hwpx": HWP_GUIDE}.get(
+                ".hwp": HWP_GUIDE, ".hwpx": HWP_GUIDE, ".pages": PAGES_GUIDE}.get(
             suffix, "그 파일을 만든 프로그램에서 열어 .docx 나 .txt 로 저장해 주세요.")
         raise RuntimeError(f"이 파일에서 글자를 하나도 읽지 못했습니다. {hint}")
     checked = quality(text)
@@ -426,8 +494,21 @@ CACHE_VERSION = "3"  # 변환 방식이 바뀌면 올린다 — 옛 변환 결�
 
 
 def cache_key(path: Path) -> str:
-    """파일 **내용** 기준 키 — 원고가 한 글자라도 바뀌면 캐시가 자연히 빗나간다."""
+    """파일 **내용** 기준 키 — 원고가 한 글자라도 바뀌면 캐시가 자연히 빗나간다.
+
+    Pages 꾸러미 폴더는 안 파일의 이름과 내용으로 잰다(그림 폴더 Data/ 와 미리보기 그림은 뺀다 — 글과 무관).
+    """
     digest = hashlib.sha256(CACHE_VERSION.encode("ascii"))
+    if path.is_dir():
+        for item in sorted(p for p in path.rglob("*") if p.is_file()):
+            rel = item.relative_to(path).as_posix()
+            if rel.startswith("Data/") or rel.lower().startswith("preview"):
+                continue
+            digest.update(rel.encode("utf-8") + b"\0")
+            with item.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+        return digest.hexdigest()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
@@ -549,7 +630,7 @@ def main(argv: list[str]) -> int:
         print("usage: extract_text.py <file> [--no-cache] [--refresh] [--brief] [--outline] [--part N]", file=sys.stderr)
         return 2
     path = Path(positional[0]).expanduser()
-    if not path.exists() or not path.is_file():
+    if not path.exists() or not is_source(path):
         print(f"not a file: {path}", file=sys.stderr)
         return 1
     try:

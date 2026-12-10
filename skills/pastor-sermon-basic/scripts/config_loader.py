@@ -75,7 +75,7 @@ def default_config() -> dict[str, Any]:
         "vault": {"path": ""},
         # exclude_words: 이름에 이 낱말이 든 파일은 설교로 정리하지 않는다(주보·광고·회의록 …).
         # 온보딩 STEP 3 에서 원고 폴더에 실제로 있던 낱말만 채운다 — 기본값은 비워 둔다.
-        "input": {"sermon_sources": [], "file_types": ["docx", "md", "txt", "pdf", "hwpx", "hwp"],
+        "input": {"sermon_sources": [], "file_types": ["docx", "md", "txt", "pdf", "hwpx", "hwp", "pages"],
                   "exclude_words": []},
         "output": {"main_sermon_folder": "", "fragment_folder": "", "log_folder": ".vault-sermon-import/logs"},
         # 자료 정리(a4p-material-import) — 설교가 아닌 외부 자료(강의안·책·PDF·회의록 …).
@@ -83,7 +83,7 @@ def default_config() -> dict[str, Any]:
         "materials": {
             "sources": [],
             "file_types": ["hwp", "hwpx", "docx", "pdf", "md", "txt", "pptx", "xlsx", "csv",
-                           "odt", "epub", "html", "htm", "rtf", "doc"],
+                           "odt", "epub", "html", "htm", "rtf", "doc", "pages"],
             "main_folder": "",
             "fragment_folder": "",
             "main_note_pattern": "{title}.md",
@@ -196,9 +196,32 @@ def merge_defaults(user: dict[str, Any], defaults: dict[str, Any] | None = None)
     return out
 
 
+# 예전 판의 기본 형식 목록 — 설정이 이 목록 그대로면 목사님이 고른 적이 없는 것이므로, 새로 읽게 된 형식을
+# 읽을 때 더한다(설정 파일은 고치지 않는다). 목록을 직접 바꾼 설정은 그대로 두고, 정리할 때
+# scan_inputs 의 ask_undeclared 로 한 번 여쭙는다. (1.8.7 — Apple Pages)
+LEGACY_FILE_TYPES = {
+    "input": [{"docx", "md", "txt", "pdf", "hwpx", "hwp"}],
+    "materials": [{"hwp", "hwpx", "docx", "pdf", "md", "txt", "pptx", "xlsx", "csv",
+                   "odt", "epub", "html", "htm", "rtf", "doc"}],
+}
+
+
+def upgrade_file_types(config: dict[str, Any]) -> dict[str, Any]:
+    """예전 기본 형식 목록 그대로인 설정에 새 기본 형식을 더한다(메모리에서만)."""
+    defaults = default_config()
+    for section, legacy_sets in LEGACY_FILE_TYPES.items():
+        block = config.get(section)
+        if not isinstance(block, dict) or not isinstance(block.get("file_types"), list):
+            continue
+        current = [str(t).lower().lstrip(".") for t in block["file_types"]]
+        if set(current) in legacy_sets:
+            block["file_types"] = current + [t for t in defaults[section]["file_types"] if t not in current]
+    return config
+
+
 def load_config(path: str | Path | None = None, vault_path: str | None = None) -> dict[str, Any]:
     p = Path(path).expanduser() if path else config_path(vault_path)
-    data = merge_defaults(json.loads(p.read_text(encoding="utf-8")))
+    data = upgrade_file_types(merge_defaults(json.loads(p.read_text(encoding="utf-8"))))
     validate_config(data)
     return data
 

@@ -1,8 +1,10 @@
 # pastor-sermon-basic (개발자·강사용 개요)
 
-`pastor-sermon-import`의 **입문 경로**. 산출물은 같고 온보딩만 다르다.
+설교 정리 스킬 — 공개판의 설교 정리는 이것 하나다. 1.8.7(2026-12)부터 세밀 설정판 `pastor-sermon-import` 는
+온보딩이 길고 오래 걸려 공개하지 않고, 개발 리포에 **공유 코드·시험의 원본**으로만 남는다.
+산출물과 설정 파일(`~/.pastor-sermon-import/config.json`)이 같아, 세밀판으로 정리한 노트·설정을 basic 이 그대로 이어서 쓴다.
 
-## import 와의 차이
+## import 와의 차이 (기록 — 1.8.6 까지 두 스킬을 함께 공개할 때)
 
 | | basic | import |
 |---|---|---|

@@ -28,9 +28,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from build_notes import apply_pattern, note_name_values  # noqa: E402
 from config_loader import default_config  # noqa: E402
+from extract_bible_refs import BOOK_CHAPTER_RE  # noqa: E402
 from extract_meta import (date_form, extract_meta, file_date, material_meta, parse_filename,  # noqa: E402
                           resolve_sermon_kind, split_date, text_date)
-from extract_text import SUPPORTED, extract_cached  # noqa: E402
+from extract_text import SUPPORTED, extract_cached, is_source, iter_sources  # noqa: E402
 from note_utils import compare_key, sanitize_title, sidecar_reason  # noqa: E402
 
 try:
@@ -67,7 +68,7 @@ NON_SERMON_WORDS = ("주보", "광고", "공지", "회의록", "순서지", "예
                     "결산", "보고서", "계획서", "일정표", "출석부", "헌금", "콘티", "큐시트", "악보", "가사")
 SUFFIX_LABELS = {".pptx": "파워포인트", ".ppt": "파워포인트", ".key": "키노트", ".xlsx": "엑셀", ".xls": "엑셀",
                  ".csv": "표(CSV)", ".jpg": "사진", ".jpeg": "사진", ".png": "사진", ".heic": "사진",
-                 ".epub": "전자책", ".html": "웹 문서", ".htm": "웹 문서"}
+                 ".epub": "전자책", ".html": "웹 문서", ".htm": "웹 문서", ".pages": "Pages"}
 YEAR_RE = re.compile(r"^(?:19|20)\d{2}(?:년)?$")
 # 날짜 바로 뒤의 짧은 토큰 = 설교 구분 표시 후보
 MARKER_RE = re.compile(r"^(?P<marker>[가-힣A-Za-z0-9]{1,6})(?P<sep>[\s_\-]+)")
@@ -134,11 +135,11 @@ def collect(folders: list[Path], limit: int) -> tuple[list[tuple[Path, Path]], b
     """(뿌리 폴더, 파일) 목록. 숨김·잠금·구글 링크 파일은 뺀다."""
     out: list[tuple[Path, Path]] = []
     for folder in folders:
-        if folder.is_file():
+        if is_source(folder):
             out.append((folder.parent, folder))
             continue
-        for path in sorted(folder.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in SUPPORTED or sidecar_reason(path):
+        for path in sorted(iter_sources(folder)):  # Pages 꾸러미 폴더는 문서 하나
+            if not is_source(path) or path.suffix.lower() not in SUPPORTED or sidecar_reason(path):
                 continue
             out.append((folder, path))
             if len(out) >= limit:
@@ -243,6 +244,8 @@ def accept_marker(token: str, seen: dict, folder_kind_values: set[str], spaced_l
     띄어 쓴 한 글자는 「새 노래」·「새 하늘과 새 땅」·「참 포도나무」처럼 제목 첫 낱말인 일이 흔하다.
     """
     count, structural, spaced = seen["count"], seen["structural"], seen["spaced"]
+    if BOOK_CHAPTER_RE.fullmatch(token):
+        return False  # 「250122_롬15_1_제목」의 「롬15」 — 이름 속 구절이지 구분 표시가 아니다
     kind = marker_kind(token)
     if kind and kind in folder_kind_values and dictionary_kind(token):
         return True
@@ -327,9 +330,11 @@ def read_text(path: Path) -> tuple[str, str]:
     return text, ""
 
 
-def option_config(draft: dict, labels: dict[str, str]) -> dict:
+def option_config(draft: dict, labels: dict[str, str], pattern: str) -> dict:
     cfg = copy.deepcopy(draft)
     cfg["sermon_kinds"]["label_by_kind"] = {k: v for k, v in labels.items() if k in cfg["sermon_kinds"]["values"]}
+    # 이름 틀도 그 선택지의 것으로 — 본문 자리가 있는 틀이면 이름 속 구절을 제목에서 떼어 정리와 같은 이름이 된다.
+    cfg["naming"]["main_note_pattern"] = pattern
     return cfg
 
 
@@ -523,11 +528,11 @@ def analyze(folders: list[Path], args: argparse.Namespace) -> dict:
     # 이름 예시 — 정리와 같은 코드로, 내 원고 몇 편
     options: dict[str, tuple[str, dict]] = {}
     if kinds_order:
-        options["한 글자"] = (PATTERN_WITH_LABEL, option_config(draft, labels))
-        options["구분 이름"] = (PATTERN_WITH_LABEL, option_config(draft, {}))
+        options["한 글자"] = (PATTERN_WITH_LABEL, option_config(draft, labels, PATTERN_WITH_LABEL))
+        options["구분 이름"] = (PATTERN_WITH_LABEL, option_config(draft, {}, PATTERN_WITH_LABEL))
         if args.labels:
-            options["직접 정하기"] = (PATTERN_WITH_LABEL, option_config(draft, args.labels))
-    options["넣지 않기"] = (PATTERN_NO_LABEL, option_config(draft, {}))
+            options["직접 정하기"] = (PATTERN_WITH_LABEL, option_config(draft, args.labels, PATTERN_WITH_LABEL))
+    options["넣지 않기"] = (PATTERN_NO_LABEL, option_config(draft, {}, PATTERN_NO_LABEL))
     examples = sermon_examples(pick_examples(per_file, args.examples), draft, options)
 
     non_sermon = scanned["non_sermon"]

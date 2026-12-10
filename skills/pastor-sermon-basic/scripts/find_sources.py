@@ -32,7 +32,17 @@ except (AttributeError, ValueError):
 DOC_SUFFIXES = {".docx", ".doc", ".hwp", ".hwpx", ".pdf", ".txt", ".md", ".rtf", ".odt", ".pages",
                 ".pptx", ".xlsx", ".csv", ".epub"}
 READABLE_SUFFIXES = {".docx", ".hwp", ".hwpx", ".pdf", ".txt", ".md", ".rtf", ".odt", ".pptx", ".xlsx", ".csv",
-                     ".epub"}
+                     ".epub", ".pages"}
+# 폴더처럼 보이지만 문서 하나인 맥 꾸러미(.pages·.key·.rtfd …) — 안으로 들어가지 않는다. .pages 꾸러미는 문서로 센다.
+PACKAGE_SUFFIXES = {".pages", ".key", ".numbers", ".rtfd", ".app", ".bundle", ".framework", ".plugin",
+                    ".photoslibrary", ".photolibrary", ".musiclibrary", ".tvlibrary", ".imovielibrary",
+                    ".fcpbundle", ".logicx", ".band", ".playground", ".xcodeproj", ".xcworkspace", ".scriv",
+                    ".sparsebundle"}
+PAGES_PACKAGE = ".pages"
+# Pages 가 iCloud 에 기본으로 저장하는 곳 — Finder 에서는 「iCloud Drive › Pages」로 보이지만
+# 실제로는 iCloud Drive 뿌리(com~apple~CloudDocs)와 다른 폴더다.
+ICLOUD_PAGES = ("Library", "Mobile Documents", "com~apple~Pages", "Documents")
+PAGES_LABEL = "iCloud Drive › Pages"
 SERMON_WORDS = ("설교", "말씀", "주일", "예배", "기도회", "새벽", "수요", "금요", "강해",
                 "sermon", "preach", "성경공부", "심방", "집회")
 # 자료 정리(--materials) — 설교가 아닌 외부 자료가 있을 만한 폴더
@@ -65,7 +75,9 @@ def label_for(path: Path) -> str:
         return "원드라이브"
     if "dropbox" in text:
         return "드롭박스"
-    if "mobile documents" in text or "clouddocs" in text:
+    if "com~apple~pages" in text:
+        return PAGES_LABEL
+    if "mobile documents" in text or "clouddocs" in text or "iclouddrive" in text:
         return "iCloud Drive"
     if name in {"documents", "문서"}:
         return "문서"
@@ -85,7 +97,8 @@ def search_roots(extra: list[str] | None = None) -> list[Path]:
         return roots
 
     roots += [home / "Documents", home / "Desktop", home / "Downloads"]
-    roots += [home / "Library" / "Mobile Documents" / "com~apple~CloudDocs"]
+    roots += [home / "Library" / "Mobile Documents" / "com~apple~CloudDocs", home.joinpath(*ICLOUD_PAGES)]
+    roots += [home / "iCloudDrive"]  # 윈도우용 iCloud
     cloud = home / "Library" / "CloudStorage"
     if cloud.is_dir():
         roots += sorted(p for p in cloud.iterdir() if p.is_dir())
@@ -112,6 +125,8 @@ def skip_dir(path: Path, root: Path) -> bool:
     name = path.name
     if name.startswith(".") or name.startswith("~"):
         return True
+    if path.suffix.lower() in PACKAGE_SUFFIXES:
+        return True  # 꾸러미 문서 — 안으로 들어가지 않는다(.pages 는 inspect_folder 가 문서로 센다)
     if name in SKIP_NAMES:
         # 클라우드 동기화 폴더는 Library 아래에 있어 예외로 둔다.
         return not any(keep in str(path) for keep in CLOUD_KEEP)
@@ -171,7 +186,8 @@ def inspect_folder(folder: Path) -> dict | None:
         return None
     for entry in entries:
         try:
-            if not entry.is_file(follow_symlinks=False):
+            package = entry.is_dir(follow_symlinks=False) and Path(entry.name).suffix.lower() == PAGES_PACKAGE
+            if not package and not entry.is_file(follow_symlinks=False):
                 continue
         except OSError:
             continue
@@ -288,7 +304,9 @@ def find_sermon_folders(roots: list[Path], limit: int, words: tuple[str, ...] = 
                 continue
             score, why = score_folder(folder, info, words)
             # 설교 신호가 없고 문서도 적으면 후보에서 뺀다 — 목록이 길어지면 못 고른다.
-            if score < 4 and info["documents"] < 5:
+            # 단 Pages 앱 폴더(iCloud Drive › Pages)의 Pages 문서는 몇 편이어도 남긴다(아래에서 후보에 꼭 넣는다).
+            pages_home = label_for(root) == PAGES_LABEL and bool(info["by_suffix"].get(".pages"))
+            if score < 4 and info["documents"] < 5 and not pages_home:
                 continue
             candidates.append({"path": str(folder), "where": label_for(root), "score": score,
                                "why": why, **info})
@@ -296,11 +314,22 @@ def find_sermon_folders(roots: list[Path], limit: int, words: tuple[str, ...] = 
     # 두 번 묶는다 — 「설교/2024/대예배」처럼 두 겹으로 나뉜 경우도 「설교」 하나로.
     candidates = rollup(rollup(candidates, roots, words), roots, words)
     candidates.sort(key=lambda r: (-r["score"], -r["documents"], r["path"]))
+    shown = candidates[:limit]
+    # Pages 앱의 기본 저장 위치(iCloud Drive › Pages)는 점수와 상관없이 후보에 넣는다 — 설교를 Pages 로 쓰는 분은
+    # 원고가 거의 다 여기 있는데, 파일 이름에 설교 낱말이 없으면 순위가 밀려 목록에서 빠진다(1.8.7).
+    pinned = [c for c in candidates if c["where"] == PAGES_LABEL and c["by_suffix"].get(".pages")]
+    if pinned:
+        top = pinned[0]
+        top["pages_app_folder"] = True
+        if "Pages 앱의 기본 저장 위치" not in top["why"]:
+            top["why"] = top["why"] + ["Pages 앱의 기본 저장 위치"]
+        if top not in shown and limit > 0:
+            shown = shown[:limit - 1] + [top]
     result: dict[str, object] = {
         "platform": platform.system(),
         "roots": [r for r in root_report if r["exists"]],
         "roots_missing": [r["path"] for r in root_report if not r["exists"]],
-        "candidates": candidates[:limit],
+        "candidates": shown,
         "candidate_count": len(candidates),
         "truncated": budget.exhausted,
         "scanned_folders": budget.dirs,

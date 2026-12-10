@@ -1,6 +1,6 @@
 ---
 name: pastor-sermon-basic
-description: 설교 파일(한글 .hwp/.hwpx · 워드 .docx · PDF · .md/.txt 등)을 Obsidian에 정리하는 가장 간단한 방법. 원고가 구글 드라이브·원드라이브에 있어도 찾아서 가져오고, 설교 구분(대예배·수요·새벽)을 물어 나눠 준다. 원고 파일 이름이 제각각이어도 노트 이름은 한 틀(날짜_구분_제목_본문)로 맞춰 내 파일 예시로 먼저 보여 준다. 견본 한 편을 먼저 보여 드리고, 조각마다 분류·태그를 빠짐없이 붙인 뒤 자동 검토까지 거쳐 저장한다. 트리거 — "/pastor-sermon-basic", "설교 정리해줘", "설교 옵시디언에 넣어줘", "설교 임포트 쉽게".
+description: 설교 파일(한글 .hwp/.hwpx · 워드 .docx · 애플 Pages .pages · PDF · .md/.txt 등)을 Obsidian에 정리하는 가장 간단한 방법. 원고가 구글 드라이브·원드라이브·iCloud(Pages 폴더 포함)에 있어도 찾아서 가져오고, 설교 구분(대예배·수요·새벽)을 물어 나눠 준다. 원고 파일 이름이 제각각이어도 노트 이름은 한 틀(날짜_구분_제목_본문)로 맞춰 내 파일 예시로 먼저 보여 준다. 견본 한 편을 먼저 보여 드리고, 조각마다 분류·태그를 빠짐없이 붙인 뒤 자동 검토까지 거쳐 저장한다. 트리거 — "/pastor-sermon-basic", "설교 정리해줘", "설교 옵시디언에 넣어줘", "설교 임포트 쉽게".
 ---
 
 # pastor-sermon-basic
@@ -13,7 +13,7 @@ description: 설교 파일(한글 .hwp/.hwpx · 워드 .docx · PDF · .md/.txt 
 보여 드리면 확인하신다. 파일명 규칙·분류 방식·저장 형식은 스킬이 컴퓨터와 볼트를 읽어 추론하고 **확인만 받는다** —
 단, **노트 이름 규칙은 내 파일 예시로 보여 드리고 고르게 한다**(원고 이름이 제각각이어도 노트 이름은 한 틀로).
 
-만들어지는 것(세밀 설정판 `pastor-sermon-import`와 같다):
+만들어지는 것:
 
 - 메인 설교 노트 1개 — 원본 설교문 전체 보존 + 조각별 요약 링크
 - 설교 조각 노트 N개 — 논지·해석·예화·적용 단위, 예화는 `💡`. **메인 노트와 같은 틀(W·O·R·D·태그)**
@@ -42,7 +42,8 @@ python3 scripts/paths.py --ensure
 ```
 
 출력의 `config`·`fragments_dir`·`word_dir`를 이후 `{config}`·`{fragments_dir}`·`{word_dir}`로 쓴다.
-`config_exists`가 `false`면 **A. 첫 설정**, `true`면 **B. 정리**부터 진행한다.
+`config_exists`가 `false`면 **A. 첫 설정**, `true`면 **B. 정리**부터 진행한다. 설정이 있어도 목사님이
+「설정 다시」를 말씀하시면 A 를 처음부터 진행한다(저장 전 미리보기에서 지금 설정과 달라지는 값을 함께 보여 드린다).
 `{fragments_dir}`·`{word_dir}`에 이전 실행의 청크 파일이 남아 있으면 새 정리를 시작하기 전에 비운다
 (끊긴 정리를 이어서 하는 경우면 그대로 둔다).
 
@@ -67,8 +68,11 @@ python3 scripts/config_loader.py "{config}" --brief      # 허용 목록은 개�
 python3 scripts/scan_inputs.py "{입력 경로}" --config "{config}"
 ```
 
-한글·워드는 설치 없이 읽는다. PDF는 처음 한 번 도구(약 8MB)가 필요하다 — `ask_install` 이 있으면 그 문구로
+한글·워드·애플 Pages는 설치 없이 읽는다(Pages는 폴더로 저장된 꾸러미도 문서 하나로 본다). PDF는 처음 한 번 도구(약 8MB)가 필요하다 — `ask_install` 이 있으면 그 문구로
 여쭙고 승인 뒤 `python3 scripts/ensure_tools.py --install pdf`. 건너뛴 파일(`skipped`·`manual_only`)은 이유와 함께 보고에 남긴다.
+`ask_undeclared` 가 있으면(설정의 형식 목록에 없는 형식이 폴더에 있다 — 예: 형식 목록을 직접 고친 설정에 Pages 원고)
+그 문구로 한 번 여쭙고, 승인하시면 `{config}` 의 `input.file_types` 배열에 그 형식만 더한 뒤
+`python3 scripts/config_loader.py "{config}" --brief` 로 확인한다(다른 값은 건드리지 않는다).
 
 분류를 쓰는 설정(`classification.use_word`)이면 분류표와 맞는지 한 번 본다 — 1.8.1 까지의 설정은 목록이 설교용으로 좁거나
 표지가 빠져 있어(`203 대예배 설교`) 대시보드·값 노트와 이어지지 않는다:
@@ -79,6 +83,7 @@ python3 scripts/parse_word_source.py "{볼트}/{classification.source_note}" --f
 
 `source_note` 가 비었으면 `python3 scripts/find_word_template.py "{볼트}"` 의 `recommended` 를 쓴다. 출력 `status` 가 `preview` 면
 `summary` 를 보여 드리고 「분류표 전체로 맞출까요?」 → 승인 뒤 같은 명령에 `--approve WRITE`. `unchanged` 면 그대로 진행한다.
+출력에 `double_marker` 가 있으면 그 `note` 를 그대로 전한다 — 분류표 값 앞에 이모지가 두 번 붙은 값(「🏷️ 📜 설교」)이다. 값은 바꾸지 않는다(값 노트와 이어지도록 분류표 글자 그대로). 이번 대화에서 이미 전했으면 다시 전하지 않는다.
 
 ### B-2. 추출 (스크립트)
 
@@ -86,7 +91,8 @@ python3 scripts/parse_word_source.py "{볼트}/{classification.source_note}" --f
 python3 scripts/extract_text.py "{파일 경로}"
 ```
 
-`text`가 분석할 본문이다. 결과는 캐시된다. `warnings`(`scanned_pdf`·`short_text`·`broken_chars`)는 그대로 전한다.
+`text`가 분석할 본문이다. 결과는 캐시된다. `warnings`(`scanned_pdf`·`short_text`·`broken_chars`·`pages_tables`)는 그대로 전한다
+— `pages_tables` 는 Pages 원고의 표 안 글자를 읽지 않았다는 뜻이다(표 내용이 필요하면 Pages에서 Word로 내보내 다시).
 `long: true`면 분석 전에 「장별로 나눠 분석」/「원문만 넣기」를 여쭙는다.
 
 ### B-3. 견본 한 편 — 「이 틀로 할까요?」
@@ -210,10 +216,11 @@ python3 scripts/verify_output.py "{manifest 경로}" --config "{config}"
 
 ---
 
-## 세밀한 설정이 필요해지면
+## 설정을 바꾸고 싶으시면
 
-아래를 원하시면 `pastor-sermon-import`를 안내한다. 설정 파일이 같아 그대로 이어서 쓸 수 있다.
-같은 제목 조각에 새 글머리 **병합** · 파일명 형식 직접 지정 · 분류 허용 목록을 축별로 고르기 · 검증 규칙 켜고 끄기.
+노트 이름 규칙 · 폴더 · 분류는 「설정 다시」로 A 를 다시 하거나, 바꿀 값만 `{config}` 에서 고친다 — 바꿀 값을
+미리보기로 보여 드리고 승인 뒤 고치며, `python3 scripts/config_loader.py "{config}" --brief` 로 확인한다.
+같은 제목의 조각이 이미 있으면 새로 만들지 않고 그 조각에 링크만 건다(기존 노트는 덮어쓰지 않는다).
 
 설교가 아닌 자료(강의안·책·PDF·회의록 …)는 「자료 정리」(`a4p-material-import`)를 안내한다 — 같은 설정을 함께 쓴다.
 
@@ -225,7 +232,7 @@ python3 scripts/verify_output.py "{manifest 경로}" --config "{config}"
   (`--labels` 직접 정한 표시 글자 · `--date-fallback` · `--default-kind` 로 다시)
 - `scripts/parse_word_source.py` — 분류 노트에서 허용 목록 추출 (`--sermon-only` 설교용 부분집합 · `d_axis` 판별)
 - `scripts/ensure_tools.py` — 형식별 변환 도구 점검·격리 설치 (`--install pdf|ocr`)
-- `scripts/scan_inputs.py` · `extract_text.py`(한글 = 스킬에 포함된 syhwp · 워드·파워포인트 등 = 내장 리더 · PDF = pypdfium2 · 캐시) · `extract_meta.py` · `extract_bible_refs.py`
+- `scripts/scan_inputs.py` · `extract_text.py`(한글 = 스킬에 포함된 syhwp · 워드·파워포인트 등 = 내장 리더 · 애플 Pages = 내장 iwork_reader · PDF = pypdfium2 · 캐시) · `extract_meta.py` · `extract_bible_refs.py`
 - `scripts/list_fragments.py` — 기존 조각 제목 / `--match-file`로 제목 초안별 근접 후보
 - `scripts/build_notes.py` — 미리보기 · `--show-form`(견본 모양) · `--review`(자동 검토) / `--write --approve WRITE`일 때만 실제 생성
 - `scripts/review_plan.py` — 쓰기 전 자동 검토 · `scripts/verify_output.py` — 결과 검증

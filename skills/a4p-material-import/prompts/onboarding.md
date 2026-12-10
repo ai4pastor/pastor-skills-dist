@@ -30,6 +30,7 @@ python3 scripts/config_loader.py "{config}" --brief      # config_exists 가 tru
 
   `source_note` 가 비었으면 `python3 scripts/find_word_template.py "{볼트}"` 의 `recommended`(대시보드)를 쓴다.
   `status: preview` 면 그 `summary` 를 질문 6 미리보기의 「분류」 줄에 넣고, 「OK 저장」 때 함께 맞춘다. `unchanged` 면 그대로 둔다.
+  출력에 `double_marker` 가 있으면 그 `note` 를 그대로 전한다 — 분류표 값 앞에 이모지가 두 번 붙은 값(「🏷️ 📜 설교」)이 있다는 뜻이다. 값은 분류표 글자 그대로 쓴다(값 노트와 이어지도록 — 이모지를 떼지 않는다).
 - 설정이 없으면 → 질문 0(볼트)·질문 4(분류표)까지 함께 한다.
 
 ---
@@ -99,6 +100,7 @@ python3 scripts/parse_word_source.py "{볼트}/{recommended}" --material --brief
   `kind: template`(전자동 템플릿)은 대시보드가 없을 때만 쓴다. `value_notes.folders` 가 있으면 「값 노트 {count}개가 「{path}」에 있어
   자료의 분류가 그 노트들로 이어집니다」라고 한 줄 알린다.
 - 허용 목록은 분류표 **전체**다(`counts` — World N · Outcome N · Route N · D N). 「OK 저장」 뒤 `--fill-config` 로 넣는다(질문 6).
+- 출력에 `double_marker` 가 있으면 그 `note` 를 그대로 전한다 — 분류표 값 앞에 이모지가 두 번 붙은 값(「🏷️ 📜 설교」)이 있다는 뜻이다. 값은 분류표 글자 그대로 쓴다(값 노트와 이어지도록 — 이모지를 떼지 않는다).
 - 출력의 `d_axis` 로 분류표의 D축을 알 수 있다 — `분류표의 D축을 「Discipline — 주제 분류」로 읽었습니다` 처럼 한 줄로 확인받는다.
   `Doctrine` → 신학·신앙 주제 / `Discipline` → 주제·학습·연구 키워드. 빈 값이면 `d_axis.ask` 로 한 번 여쭙는다.
 - 분류 노트가 없으면: 「WORD 생성기로 만든 대시보드를 볼트에 넣고 다시 하기(추천)」 / 「분류 없이」 중에서 고르게 한다.
@@ -134,7 +136,7 @@ python3 scripts/parse_word_source.py "{볼트}/{recommended}" --material --brief
 ```
 
 **묻지 않고 정하는 값**: `materials.fragment_world: ""`(조각 내용에 맞게) ·
-`materials.file_types`(기본 목록 — 한글·워드·PDF·파워포인트·엑셀·CSV·ODT·EPUB·HTML·RTF·DOC·MD·TXT) · `bible.enabled`(D축이 Discipline 이면 `false`).
+`materials.file_types`(기본 목록 — 한글·워드·PDF·파워포인트·엑셀·CSV·ODT·EPUB·HTML·RTF·DOC·MD·TXT·Pages) · `bible.enabled`(D축이 Discipline 이면 `false`).
 설교 정리 설정의 다른 값(`input`·`output`·`sermon_kinds`·`naming`)은 건드리지 않는다.
 
 **설정 파일 쓰기** — 「OK 저장」을 받은 뒤 한 명령으로 쓴다(스크립트 소스를 열어 설정 모양을 찾지 않는다 — 아래가 전부다):

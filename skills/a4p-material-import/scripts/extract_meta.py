@@ -14,7 +14,7 @@ from typing import Any
 
 import urllib.parse
 
-from extract_bible_refs import extract as extract_bible_refs
+from extract_bible_refs import extract as extract_bible_refs, extract_name_refs, merge_refs
 from config_loader import default_config, load_config
 from note_utils import compare_key, sanitize_title
 
@@ -44,6 +44,10 @@ TEXT_DATE_HEAD_CHARS = 800
 SLIDE_HEADING_RE = re.compile(r"^(?:슬라이드|slide)\s*\d+$", re.IGNORECASE)
 TABLE_RULE_RE = re.compile(r"^[|\s:\-+=]+$")
 TITLE_MAX_CHARS = 60
+# 제목에서 구절을 떼고 남는 이음매 글자 · 구절만 감싸던 괄호(「(롬15_1)」)
+JOIN_CHARS = " _-–—~·,"
+BRACKETS = {"(": ")", "[": "]", "{": "}", "（": "）", "【": "】", "「": "」", "『": "』"}
+EMPTY_BRACKETS_RE = re.compile(r"[(\[{（【「『]\s*[)\]}）】」』]")
 
 
 def split_date(stem: str) -> dict[str, str]:
@@ -289,6 +293,52 @@ def first_nonempty_line(text: str) -> str:
     return document_title(text, "untitled")
 
 
+def widen_span(title: str, start: int, end: int) -> tuple[int, int]:
+    """구절만 감싼 괄호(「떠나라(롬15_1)」)는 괄호째 뗀다."""
+    i, j = start, end
+    while i > 0 and title[i - 1].isspace():
+        i -= 1
+    while j < len(title) and title[j].isspace():
+        j += 1
+    if i > 0 and j < len(title) and BRACKETS.get(title[i - 1]) == title[j]:
+        return i - 1, j + 1
+    return start, end
+
+
+def strip_spans(title: str, spans: list[tuple[int, int]]) -> str:
+    """제목에서 구절 글자를 떼고 이음매를 하나로(「_」가 있던 자리는 「_」, 아니면 띄어쓰기). 남는 낱말이 없으면 빈 문자열."""
+    pieces: list[str] = []
+    last = 0
+    for start, end in sorted(spans):
+        pieces.append(title[last:start])
+        last = end
+    pieces.append(title[last:])
+    out = pieces[0]
+    for piece in pieces[1:]:
+        left, right = out.rstrip(JOIN_CHARS), piece.lstrip(JOIN_CHARS)
+        gap = out[len(left):] + piece[:len(piece) - len(right)]
+        out = f"{left}{'_' if '_' in gap else ' '}{right}" if left and right else (left or right)
+    out = re.sub(r"\s{2,}", " ", EMPTY_BRACKETS_RE.sub(" ", out)).strip(JOIN_CHARS)
+    return out if re.search(r"\w", out) else ""
+
+
+def name_passages(title: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
+    """파일 이름에서 온 제목 속 구절 → (구절 목록, 구절을 뗀 제목).
+
+    노트 이름 틀에 본문 자리({main_passage})가 있을 때만 제목에서 뗀다 — 구절은 본문 자리로 옮겨 간다
+    (「250122_로마서 15장 1-2절_자신을 기쁘게 하지 않고」 → 「250122_자신을 기쁘게 하지 않고_롬15_1.md」).
+    틀에 본문 자리가 없거나, 확인이 필요한 구절(거꾸로 된 범위 등)이거나, 이름이 구절뿐이면 제목은 그대로다.
+    """
+    groups = extract_name_refs(title, config)
+    refs = [ref for group in groups for ref in group["refs"]]
+    pattern = str((config.get("naming") or {}).get("main_note_pattern") or "")
+    spans = [widen_span(title, *group["span"]) for group in groups
+             if all(ref.get("status") == "ok" for ref in group["refs"])]
+    if not spans or "{main_passage}" not in pattern:
+        return refs, title
+    return refs, sanitize_title(strip_spans(title, spans), "") or title
+
+
 def resolve_label(kind: str, target: str, config: dict[str, Any]) -> str:
     """노트 이름 자리 {label} — 구분마다 정한 표시 글자.
 
@@ -352,9 +402,14 @@ def material_meta(path: Path, text: str, config: dict[str, Any]) -> dict[str, An
 
 def extract_meta(path: Path, text: str, config: dict[str, Any]) -> dict[str, Any]:
     meta = parse_filename(path, config)
+    use_bible = bible_enabled(config)
+    name_refs: list[dict[str, Any]] = []
     if not meta["title"] or meta["title"] == "untitled":
         meta["title"] = first_nonempty_line(text)
-    bible = extract_bible_refs(text, config) if bible_enabled(config) else []
+    elif use_bible:
+        # 파일 이름에 적힌 구절이 먼저다 — 본문에 책 이름 없이 「1절」로만 적은 원고도 대표 본문·성경구절이 찬다.
+        name_refs, meta["title"] = name_passages(meta["title"], config)
+    bible = merge_refs(name_refs, extract_bible_refs(text, config)) if use_bible else []
     ok_refs = [r for r in bible if r.get("status") == "ok"]
     main_passage = ok_refs[0]["normalized"] if ok_refs else ""
     # sermon_id 는 파일 이름에 적힌 날짜로만 만든다 — 파일 날짜는 다시 저장하면 바뀌어 같은 원고를 못 알아본다.

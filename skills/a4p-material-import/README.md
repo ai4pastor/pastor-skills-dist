@@ -21,6 +21,6 @@ Claude Code에서:
 
 | 설치 없이 | 처음 한 번 설치(승인 뒤, 스킬 전용 폴더) |
 |---|---|
-| 한글 .hwp·.hwpx · 워드 .docx · 파워포인트 .pptx(발표자 노트 포함) · 엑셀 .xlsx · .csv · .odt · .epub · .html · .rtf · .md · .txt · 옛 워드 .doc(맥) | PDF(약 8MB) · 사진·스캔 문서의 글자 인식(맥 애플 Vision / 윈도우 기본 글자 인식) |
+| 한글 .hwp·.hwpx · 워드 .docx · 애플 Pages .pages · 파워포인트 .pptx(발표자 노트 포함) · 엑셀 .xlsx · .csv · .odt · .epub · .html · .rtf · .md · .txt · 옛 워드 .doc(맥) | PDF(약 8MB) · 사진·스캔 문서의 글자 인식(맥 애플 Vision / 윈도우 기본 글자 인식) |
 
 설정은 설교 정리와 같은 파일(`~/.pastor-sermon-import/config.json`)을 함께 씁니다 — 플러그인을 업데이트해도 그대로 남습니다.

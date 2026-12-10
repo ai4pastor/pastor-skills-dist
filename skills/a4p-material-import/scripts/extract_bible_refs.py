@@ -69,6 +69,13 @@ RANGE_DASH = "-–—~∼"
 REF_RE = re.compile(rf"(?P<book>{BOOK_PATTERN})\s*(?P<chapter>\d+)\s*[:장편]\s*"
                     rf"(?P<verses>\d+(?:\s*[{RANGE_DASH}]\s*\d+)?(?:\s*,\s*\d+(?:\s*[{RANGE_DASH}]\s*\d+)?)*)\s*절?")
 CHAPTER_ONLY_RE = re.compile(rf"(?P<book>{BOOK_PATTERN})\s*(?P<chapter>\d+)\s*(?:장|편)(?!\s*[:장]?\s*\d)")
+# 파일 이름 속 구절 — 긴 표기(「로마서 15장 1-2절」·「롬 15장 1절」)와 노트 링크 꼴(「롬15_1」·「창12_1-3」).
+# 앞 글자가 한글이면 낱말의 끝이라(「주일오전1_1」의 「전」) 구절로 보지 않는다.
+NAME_REF_RE = re.compile(rf"(?<![가-힣])(?:{REF_RE.pattern})")
+NAME_LINK_RE = re.compile(rf"(?<![가-힣])(?P<book>{BOOK_PATTERN})(?P<chapter>\d+)_"
+                          rf"(?P<verses>\d+(?:[{RANGE_DASH}]\d+)?)(?!\d)")
+# 책 이름 + 장(「롬15」) — 파일 이름 앞머리에 있어도 구분 표시가 아니다(guess_naming).
+BOOK_CHAPTER_RE = re.compile(rf"(?:{BOOK_PATTERN})\d+")
 
 
 def make_link(style: str, book: str, chapter: str, verse: str) -> dict[str, str]:
@@ -131,6 +138,40 @@ def extract(text: str, config: dict[str, Any]) -> list[dict[str, object]]:
         seen.add(key)
         refs.append({"raw": raw, "normalized": "", "link": "", "status": "ambiguous", "note": "절 번호 없음"})
     return refs
+
+
+def extract_name_refs(name: str, config: dict[str, Any]) -> list[dict[str, Any]]:
+    """파일 이름(제목) 속 구절 — 본문에 책 이름 없이 「1절」로만 적은 원고도 대표 본문을 채운다.
+
+    구절 하나마다 {"raw", "span": (시작, 끝), "refs": [extract() 와 같은 모양 + "from": "name"]} 를
+    이름에 적힌 차례대로 돌려준다. 장만 적은 것(「시편 23편」)은 찾지 않는다 — 제목에 그대로 둔다.
+    """
+    groups: list[dict[str, Any]] = []
+    taken: list[tuple[int, int]] = []
+    for regex in (NAME_REF_RE, NAME_LINK_RE):
+        for m in regex.finditer(name):
+            raw = m.group(0).rstrip()
+            start, end = m.start(), m.start() + len(raw)
+            if any(s < end and start < e for s, e in taken):
+                continue
+            taken.append((start, end))
+            refs = [{"raw": raw, **item, "status": item.get("status", "ok"), "from": "name"}
+                    for item in normalize(m.group("book"), m.group("chapter"), m.group("verses"), config)]
+            groups.append({"raw": raw, "span": (start, end), "refs": refs})
+    return sorted(groups, key=lambda g: g["span"][0])
+
+
+def merge_refs(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """두 구절 목록을 차례대로 합친다 — 같은 구절은 한 번만(먼저 나온 것을 남긴다)."""
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for ref in [*first, *second]:
+        key = str(ref.get("normalized") or f"ambiguous:{ref.get('raw')}:{ref.get('note', '')}")
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(ref)
+    return out
 
 
 def main(argv: list[str]) -> int:

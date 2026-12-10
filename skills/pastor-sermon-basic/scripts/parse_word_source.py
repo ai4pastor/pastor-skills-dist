@@ -31,6 +31,9 @@ WORD 생성기의 전자동 템플릿(`const ALLOWED_WORLD = [...]`)만 있으�
 
 인식된 축이 하나뿐이어도 그것만 담아 반환하고 missing_axes 를 함께 준다.
 비어 있는 축은 온보딩이 개별 질문으로 메운다.
+
+값 앞에 이모지가 두 번 붙은 값(「🏷️ 📜 설교」 — WORD 생성기 입력칸에 이모지를 함께 적으면 생긴다)은
+`double_marker`(개수 · 값 · 안내 note)로 알린다. 값은 바꾸지 않는다 — 값 노트·대시보드 링크가 그 글자 그대로다.
 """
 from __future__ import annotations
 
@@ -40,6 +43,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -363,6 +367,69 @@ def material_subset(parsed: dict) -> dict:
     }
 
 
+# 값 앞 표지 이모지 세기 — 한 묶음으로 보는 것: ZWJ 로 이은 이모지(가족 등) · 국기(지역 글자 둘) · 피부색 ·
+# 변이 선택자 · 키캡. 보이지 않는 글자를 소스에 넣지 않으려고 코드값으로 적는다.
+ZWJ = 0x200D
+ATTACH = {0xFE0E, 0xFE0F, 0x20E3}
+DOUBLE_MARKER_NOTE = ("분류표에 이모지가 두 번 붙은 값이 {count}개 있습니다 — 예) 「{example}」. WORD 생성기 입력칸에 "
+                      "이모지를 함께 적으면 생성기가 붙이는 이모지와 겹쳐 이렇게 됩니다. 노트에는 값 노트와 이어지도록 "
+                      "분류표 글자 그대로 넣습니다(깨진 것이 아닙니다). 이모지를 하나로 맞추시려면 WORD 생성기에서 "
+                      "입력칸의 이모지를 지우고 다시 받으세요.")
+
+
+def _attaches(cp: int) -> bool:
+    return cp in ATTACH or 0x1F3FB <= cp <= 0x1F3FF or 0xE0020 <= cp <= 0xE007F
+
+
+def _regional(cp: int) -> bool:
+    return 0x1F1E6 <= cp <= 0x1F1FF
+
+
+def leading_marks(value: object) -> list[str]:
+    """값 앞의 표지 이모지 — 「🏷️ 📜 설교」 → 두 개. 낱말 글자(한글·숫자·영문)나 다른 기호에서 멈춘다."""
+    text = nfc(str(value or ""))
+    marks: list[str] = []
+    join = False
+    for idx, ch in enumerate(text):
+        cp = ord(ch)
+        if ch.isspace():
+            join = False
+            continue
+        if cp == ZWJ or _attaches(cp):
+            if marks:
+                marks[-1] += ch
+                join = join or cp == ZWJ
+            continue
+        nxt = ord(text[idx + 1]) if idx + 1 < len(text) else 0
+        emoji = (unicodedata.category(ch) == "So" or _regional(cp)
+                 or (nxt in ATTACH and (not ch.isalnum() or ch in "0123456789")))
+        if not emoji:
+            break
+        if join and marks:
+            marks[-1] += ch
+        elif _regional(cp) and marks and len(marks[-1]) == 1 and _regional(ord(marks[-1])):
+            marks[-1] += ch  # 국기 — 지역 글자 둘이 한 국기
+        else:
+            marks.append(ch)
+        join = False
+    return marks
+
+
+def double_markers(parsed: dict) -> dict:
+    """값 앞에 표지 이모지가 두 개 이상 붙은 값(「🏷️ 📜 설교」) — 찾아서 알리기만 하고 값은 그대로 쓴다.
+
+    값 노트·대시보드 링크가 그 글자 그대로라, 스킬이 이모지를 하나 떼면 노트의 분류가 값 노트와 끊긴다.
+    """
+    found = [{"axis": axis, "value": value}
+             for axis in AXES
+             for value in ((parsed.get("axes") or {}).get(axis) or {}).get("values") or []
+             if len(leading_marks(value)) >= 2]
+    if not found:
+        return {}
+    return {"count": len(found), "values": found[:10],
+            "note": DOUBLE_MARKER_NOTE.format(count=len(found), example=found[0]["value"])}
+
+
 def _respell(value: str, allowed: list[str]) -> str | None:
     """설정에 적힌 값을 분류표의 글자 그대로 — 표지가 빠졌거나 변이 선택자가 다르면 바로잡는다."""
     if value in allowed:
@@ -615,6 +682,9 @@ def main(argv: list[str]) -> int:
     if not args.generic and len(result["missing_axes"]) == len(AXES):
         result = parse_generic(text)
         result["note"] = "접두어 매칭이 0건이라 일반 모드로 다시 읽었습니다. " + result.get("note", "")
+    doubled = double_markers(result) if result.get("mode") == "prefix" else {}
+    if doubled:
+        result["double_marker"] = doubled
     if args.sermon_only:
         if result.get("mode") == "generic":
             result["sermon_subset"] = {"ask": ["묶음이 어느 축인지 먼저 확인해야 설교용 값을 고를 수 있습니다."]}
@@ -644,6 +714,8 @@ def main(argv: list[str]) -> int:
         if report.get("status") == "unchanged":
             # 바뀔 것이 없으면 한 줄 — 정리할 때마다 도는 확인이라 짧게
             report = {"status": "unchanged", "summary": report["summary"], "source_note": report["source_note"]}
+        if doubled:
+            report["double_marker"] = doubled  # 이모지 두 번 — 값은 그대로, 알리기만
         print(json.dumps({"fill_config": report}, ensure_ascii=False, indent=2))
         return 1 if report.get("error") else 0
     print(json.dumps(brief(result) if args.brief else result, ensure_ascii=False, indent=2))

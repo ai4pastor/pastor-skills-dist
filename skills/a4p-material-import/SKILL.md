@@ -1,6 +1,6 @@
 ---
 name: a4p-material-import
-description: 설교가 아닌 외부 자료(강의안·책·논문·기사·회의록·발표 자료 — 한글 .hwp/.hwpx · 워드 · PDF · 파워포인트 · 엑셀 · CSV · EPUB · HTML · RTF 등)를 Obsidian에 정리한다. 원문을 그대로 보존한 자료 노트 1개 + 다시 쓸 조각 노트 N개를 만들고, 조각마다 WORD 분류(W·O·R·D)와 태그를 붙인다. 목회자(D = Doctrine)와 일반 수강생(D = Discipline) 모두 자기 WORD 분류표를 그대로 쓴다. 견본 한 편을 먼저 보여 틀을 승인받고, 쓰기 전 자동 검토에서 걸린 조각은 다시 승인받는다. 트리거 — "/a4p-material-import", "자료 정리해줘", "이 파일 옵시디언에 넣어줘", "PDF 정리해줘", "외부 자료 가져와줘", "강의안 정리해줘", "책 정리해줘".
+description: 설교가 아닌 외부 자료(강의안·책·논문·기사·회의록·발표 자료 — 한글 .hwp/.hwpx · 워드 · 애플 Pages · PDF · 파워포인트 · 엑셀 · CSV · EPUB · HTML · RTF 등)를 Obsidian에 정리한다. 원문을 그대로 보존한 자료 노트 1개 + 다시 쓸 조각 노트 N개를 만들고, 조각마다 WORD 분류(W·O·R·D)와 태그를 붙인다. 목회자(D = Doctrine)와 일반 수강생(D = Discipline) 모두 자기 WORD 분류표를 그대로 쓴다. 견본 한 편을 먼저 보여 틀을 승인받고, 쓰기 전 자동 검토에서 걸린 조각은 다시 승인받는다. 트리거 — "/a4p-material-import", "자료 정리해줘", "이 파일 옵시디언에 넣어줘", "PDF 정리해줘", "외부 자료 가져와줘", "강의안 정리해줘", "책 정리해줘".
 ---
 
 # a4p-material-import
@@ -55,7 +55,7 @@ python3 scripts/config_loader.py "{config}" --brief      # 허용 목록은 개�
 python3 scripts/scan_inputs.py "{입력 경로}" --config "{config}" --mode material
 ```
 
-한글·워드·파워포인트·엑셀·CSV·ODT·EPUB·HTML·RTF는 **설치 없이** 읽는다(옛 워드 .doc 은 맥만 — 윈도우는 .docx로 저장 안내).
+한글·워드·Pages·파워포인트·엑셀·CSV·ODT·EPUB·HTML·RTF는 **설치 없이** 읽는다(옛 워드 .doc 은 맥만 — 윈도우는 .docx로 저장 안내).
 PDF는 처음 한 번 도구(약 8MB), 사진·스캔 문서는 글자 인식 도구가 필요하다 — `ask_install` 문구로 여쭙고 승인 뒤
 `python3 scripts/ensure_tools.py --install pdf`(또는 `ocr`). `skipped`·`manual_only`는 이유와 함께 보고한다.
 
@@ -67,6 +67,7 @@ python3 scripts/parse_word_source.py "{볼트}/{classification.source_note}" --f
 
 `source_note` 가 비었으면 `python3 scripts/find_word_template.py "{볼트}"` 의 `recommended`. `status: preview` 면 `summary` 를 보여 드리고
 「분류표 전체로 맞출까요?」 → 승인 뒤 같은 명령에 `--approve WRITE`. `unchanged` 면 그대로 진행한다.
+출력에 `double_marker` 가 있으면 그 `note` 를 그대로 전한다 — 분류표 값 앞에 이모지가 두 번 붙은 값(「🏷️ 📜 설교」)이다. 값은 바꾸지 않는다(값 노트와 이어지도록 분류표 글자 그대로). 이번 대화에서 이미 전했으면 다시 전하지 않는다.
 
 ### B-2. 추출 (스크립트)
 

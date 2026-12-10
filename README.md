@@ -36,8 +36,7 @@ SSH 키가 없는 컴퓨터에서 오래 멈출 수 있습니다.
 
 | 스킬 | 하는 일 |
 |---|---|
-| `pastor-sermon-basic` | **여기서 시작하세요.** 폴더 위치 몇 개만 답하면 설교를 Obsidian 노트로 정리합니다. 파일명 규칙은 목사님 파일을 읽어 알아서 맞춥니다. |
-| `pastor-sermon-import` | 같은 일을 하지만 형식·병합·검증 규칙을 직접 정하실 수 있습니다. 설정은 basic과 호환됩니다. |
+| `pastor-sermon-basic` | **여기서 시작하세요.** 폴더 위치 몇 개만 답하면 설교를 Obsidian 노트로 정리합니다. 파일명 규칙은 목사님 파일을 읽어 알아서 맞춥니다. 한글·워드·애플 Pages·PDF 원고를 읽습니다. |
 | `a4p-material-import` | 설교가 아닌 **외부 자료**(강의안·책·논문·PDF·한글·워드·파워포인트·엑셀 등)를 원문 노트 + 조각 노트로 정리합니다. 목회자 분류표(D = Doctrine)와 일반 수강생 분류표(D = Discipline)를 스스로 알아보고, 조각마다 분류와 태그를 붙입니다. |
 | `pastor-sermon-lab` | 본문 연구 노트, 설교 초안 진단, 완성 설교 보강 자료를 만듭니다. |
 | `pastor-devotion` | 설교 한 편을 성도들이 월~금 매일 붙드는 **5일 묵상 HTML 한 장**으로 만듭니다. 디자인 시안 7종, 매일 설교 원문 발췌("주일 말씀 중에서")가 들어갑니다. 카톡에 파일만 올리면 폰·PC 어디서든 열립니다. |
@@ -58,7 +57,7 @@ SSH 키가 없는 컴퓨터에서 오래 멈출 수 있습니다.
 - 쇼츠 — "이 설교 영상으로 쇼츠 만들어줘"
 - 심방 노트 연결 — "심방 노트 플러그인 형식으로 바꿔줘"
 
-한글·워드·파워포인트·엑셀 파일은 추가 설치 없이 읽습니다. PDF는 처음 한 번 작은 도구(약 8MB)를,
+한글·워드·애플 Pages·파워포인트·엑셀 파일은 추가 설치 없이 읽습니다. PDF는 처음 한 번 작은 도구(약 8MB)를,
 사진·스캔 문서는 글자 인식 도구를 Claude가 여쭤보고 설치합니다(스킬 전용 폴더 — 시스템은 건드리지 않음).
 쇼츠는 처음 한 번 영상 도구를 설치합니다(약 1GB + 음성 인식 모델 약 1.5GB).
 
@@ -125,6 +124,8 @@ Claude에게 "pastor-skills 업데이트해 줘" 라고 하시거나, 직접 입
 `/plugin` 입력 → Marketplaces 탭 → `ai4pastor` 선택 → **Enable auto-update**.
 
 설정 파일(`~/.pastor-sermon-import/config.json`)은 업데이트해도 그대로 유지됩니다.
+1.8.7부터 설교 정리는 `pastor-sermon-basic` 하나입니다 — 예전 세밀 설정판(`pastor-sermon-import`)으로 만든 설정과 노트도
+그대로 이어서 씁니다.
 
 ## 라이선스
 
@@ -178,7 +179,7 @@ cp -R "$TMP/pastor-skills/skills/." ~/.claude/skills/
 ls ~/.claude/skills/ | grep -E 'pastor-|a4p-'
 ```
 
-이 폴더들(`pastor-sermon-basic`, `pastor-sermon-import`, `a4p-material-import`, `pastor-sermon-lab`, `pastor-devotion`, `pastor-shorts`, `pastor-visit-import`)이 보이면 설치된 것입니다. Claude Code를 다시 시작하면 스킬 목록에 나타납니다.
+이 폴더들(`pastor-sermon-basic`, `a4p-material-import`, `pastor-sermon-lab`, `pastor-devotion`, `pastor-shorts`, `pastor-visit-import`)이 보이면 설치된 것입니다. Claude Code를 다시 시작하면 스킬 목록에 나타납니다.
 
 **주의: 1단계와 2단계를 모두 하지 마세요.** 같은 스킬이 두 개로 보입니다.
 2단계로 설치했다가 나중에 플러그인으로 바꾸시려면 `~/.claude/skills/pastor-*` · `a4p-material-import`

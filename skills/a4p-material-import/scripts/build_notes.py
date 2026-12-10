@@ -24,7 +24,7 @@ import sys
 from typing import Any, Iterable
 
 from config_loader import load_config
-from extract_text import SUPPORTED, extract as extract_text, extract_cached
+from extract_text import SUPPORTED, extract as extract_text, extract_cached, is_source, iter_sources
 from extract_meta import bible_enabled, extract_meta, material_meta
 from note_utils import (
     check_title_style,
@@ -71,7 +71,7 @@ def excluded_word(path: Path, config: dict[str, Any] | None, section: str = "inp
 def walk_inputs(input_path: Path, config: dict[str, Any] | None = None,
                 section: str = "input") -> tuple[list[Path], list[dict[str, str]]]:
     """(정리할 파일, 이름 낱말로 뺀 파일). 폴더를 훑을 때만 거른다 — 직접 고른 파일은 그대로 정리한다."""
-    if input_path.is_file():
+    if is_source(input_path):
         return [input_path], []
     allowed = set(SUPPORTED)
     declared = {f".{str(t).lower().lstrip('.')}" for t in ((config or {}).get(section, {}).get("file_types") or [])}
@@ -79,8 +79,8 @@ def walk_inputs(input_path: Path, config: dict[str, Any] | None = None,
         allowed &= declared
     files: list[Path] = []
     excluded: list[dict[str, str]] = []
-    for p in sorted(input_path.rglob("*")):
-        if not p.is_file() or p.suffix.lower() not in allowed or is_sidecar(p):
+    for p in sorted(iter_sources(input_path)):  # Pages 꾸러미 폴더는 문서 하나 — 안으로 들어가지 않는다
+        if not is_source(p) or p.suffix.lower() not in allowed or is_sidecar(p):
             continue
         word = excluded_word(p, config, section)
         if word:

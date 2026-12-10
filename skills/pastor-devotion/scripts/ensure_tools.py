@@ -63,6 +63,8 @@ FORMATS: dict[str, dict[str, object]] = {
     "html": _builtin(".html (웹 문서)"),
     "htm": _builtin(".htm (웹 문서)"),
     "rtf": _builtin(".rtf (서식 있는 텍스트)"),
+    # 애플 Pages 는 스킬 안의 iwork_reader(순수 파이썬)로 읽는다 — 맥·윈도우 모두, 설치 없음.
+    "pages": _builtin(".pages (애플 Pages)"),
     "doc": _builtin(".doc (옛 워드 — 맥)") if MAC else {
         "label": ".doc (옛 워드)", "commands": [], "modules": [], "pip": [],
         "unsupported": True,

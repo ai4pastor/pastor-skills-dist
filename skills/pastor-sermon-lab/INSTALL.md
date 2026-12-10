@@ -17,7 +17,7 @@ Claude Code를 열고 그대로 입력해 주세요.
 ```
 
 설치가 끝나면 `/`를 입력했을 때 목록에 `pastor-skills:pastor-sermon-lab`이 보입니다.
-같은 명령으로 설교 정리 스킬(`pastor-sermon-import`)도 함께 설치됩니다.
+같은 명령으로 설교 정리 스킬(`pastor-sermon-basic`)도 함께 설치됩니다.
 
 > **예전에 zip으로 설치하셨던 분**
 > `~/.claude/skills/pastor-sermon-lab/` 폴더를 지워 주세요. 그대로 두면 같은 스킬이 두 개로 보입니다.

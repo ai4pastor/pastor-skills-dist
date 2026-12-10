@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from config_loader import load_config  # noqa: E402
 from ensure_tools import FORMATS, IMAGE_KEYS, check as check_tools  # noqa: E402
-from extract_text import SUPPORTED  # noqa: E402
+from extract_text import SUPPORTED, is_document_package, is_source, iter_sources  # noqa: E402
 from note_utils import compare_key, sidecar_reason  # noqa: E402
 
 try:
@@ -62,6 +62,18 @@ def icloud_placeholder(path: Path) -> bool:
     return path.name.startswith(".") and path.name.endswith(".icloud")
 
 
+def package_size(path: Path) -> int:
+    """꾸러미 폴더 안 파일 크기의 합."""
+    total = 0
+    for item in path.rglob("*"):
+        try:
+            if item.is_file():
+                total += item.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
 def declared_types(config: dict | None, section: str = "input") -> set[str]:
     """설정에 적힌 가져올 형식. section = input(설교) 또는 materials(자료)."""
     raw = ((config or {}).get(section, {}) or {}).get("file_types") or []
@@ -81,7 +93,8 @@ def exclude_hit(path: Path, config: dict | None, section: str) -> str:
 
 
 def scan(path: Path, config: dict | None = None, section: str = "input") -> dict[str, object]:
-    candidates = [path] if path.is_file() else [p for p in path.rglob("*") if p.is_file()]
+    # Pages 꾸러미 폴더는 문서 하나 — 안으로 들어가지 않는다(iter_sources).
+    candidates = [path] if is_source(path) else [p for p in iter_sources(path) if is_source(p)]
     declared = declared_types(config, section)
     excluded: dict[str, int] = {}
 
@@ -109,7 +122,7 @@ def scan(path: Path, config: dict | None = None, section: str = "input") -> dict
                                     ".hwp / .hwpx / .docx / .pdf / .txt 중 하나로 저장해 주세요"})
             continue
 
-        word = exclude_hit(p, config, section) if not path.is_file() else ""
+        word = exclude_hit(p, config, section) if not is_source(path) else ""
         if word:
             excluded[word] = excluded.get(word, 0) + 1
             continue
@@ -118,7 +131,7 @@ def scan(path: Path, config: dict | None = None, section: str = "input") -> dict
         if not in_scope:
             undeclared[suffix] = undeclared.get(suffix, 0) + 1
         try:
-            size = p.stat().st_size
+            size = package_size(p) if is_document_package(p) else p.stat().st_size
         except OSError:
             size = 0
         row = {"path": str(p), "name": p.name, "suffix": suffix,

@@ -35,6 +35,7 @@ from note_utils import (
     is_sidecar,
     parse_bullets,
     sanitize_title,
+    title_kind,
     unique_name,
     value_key,
 )
@@ -47,11 +48,27 @@ except (AttributeError, ValueError):
 # 메인 노트에서 원고를 그대로 보존하는 영역의 제목 — 검증기가 이 줄로 메인 노트를 알아본다.
 SERMON_MARKER = "# 원본 설교문"
 MATERIAL_MARKER = "# 원문"
-MODES = ("sermon", "material")
+LECTURE_MARKER = "# 강의안 원문"
+MODES = ("sermon", "material", "lecture")
+# 갈래마다 읽는 설정 칸 — 설교 = input(+output·naming), 자료 = materials, 강의 = lectures.
+SECTION = {"sermon": "input", "material": "materials", "lecture": "lectures"}
+MARKER = {"sermon": SERMON_MARKER, "material": MATERIAL_MARKER, "lecture": LECTURE_MARKER}
+# 조각 끝 링크 글
+BACKLINK = {"sermon": "원본 설교", "material": "원본 자료", "lecture": "원본 강의"}
+# 설정이 덜 됐을 때 알리는 이름
+MODE_LABEL = {"material": "자료 정리", "lecture": "강의 정리"}
 
 
 def backlink_label(mode: str) -> str:
-    return "원본 자료" if mode == "material" else "원본 설교"
+    return BACKLINK.get(mode, BACKLINK["sermon"])
+
+
+def section_of(mode: str) -> str:
+    return SECTION.get(mode, "input")
+
+
+def marker_of(mode: str) -> str:
+    return MARKER.get(mode, SERMON_MARKER)
 
 
 def excluded_word(path: Path, config: dict[str, Any] | None, section: str = "input") -> str:
@@ -343,16 +360,16 @@ def fragment_word(fragment: dict[str, Any], word: dict[str, list[str]] | None, c
                   mode: str = "sermon") -> dict[str, list[str]]:
     """조각 하나의 WORD 를 메인 노트와 같은 틀(W·O·R·D·tags)로 완성한다.
 
-    W  설교 조각 = 조각용 값(classification.fragment_world) / 자료 조각 = materials.fragment_world,
-       없으면 조각이 고른 값, 그것도 없으면 메인 노트 값 — 늘 하나
+    W  설교 조각 = 조각용 값(classification.fragment_world) / 자료 조각 = materials.fragment_world /
+       강의 조각 = lectures.fragment_world, 없으면 조각이 고른 값, 그것도 없으면 메인 노트 값 — 늘 하나
     O  조각이 고른 값, 없으면 메인 노트 값을 물려받는다
-    R  메인 노트 값을 물려받는다(설교 = 완료 성격, 자료 = 입력 성격)
+    R  메인 노트 값을 물려받는다(설교 = 완료 성격, 자료 = 입력 성격, 강의 = 완료·작업)
     D  조각 내용 기준 0~3개(허용 목록 안) · tags 3~8개
     """
     cls = config["classification"]
     word = word or {}
-    if mode == "material":
-        fixed_world = str((config.get("materials") or {}).get("fragment_world") or "").strip()
+    if mode in ("material", "lecture"):
+        fixed_world = str((config.get(section_of(mode)) or {}).get("fragment_world") or "").strip()
     else:
         fixed_world = str(cls.get("fragment_world") or "").strip()
     world = [fixed_world] if fixed_world else (list(fragment.get("world") or []) or list(word.get("world") or []))
@@ -454,7 +471,7 @@ def render_main_note(meta: dict[str, Any], text: str, fragments: list[dict[str, 
     # pastor's guideline orders (created → … → 성경구절) stay in that order.
     # 원본 경로는 노트에 남기지 않는다 — 사용자명이 든 절대경로가 볼트에 박히고,
     # 같은 원고의 추적은 manifest 의 sermon_id 가 담당한다 (2026-08-13 제품 결정).
-    if mode == "material":
+    if mode in ("material", "lecture"):
         fields.update({"title": meta["title"], "date": meta.get("date", "")})
     else:
         fields.update({
@@ -473,8 +490,7 @@ def render_main_note(meta: dict[str, Any], text: str, fragments: list[dict[str, 
         body.append("## 확인 필요한 성경구절")
         body.extend(f"- {r.get('raw')} — {r.get('note', r.get('status'))}" for r in ambiguous)
         body.append("")
-    marker = MATERIAL_MARKER if mode == "material" else SERMON_MARKER
-    body.extend(["---", "", marker, "", text.rstrip(), ""])
+    body.extend(["---", "", marker_of(mode), "", text.rstrip(), ""])
     return "\n".join(body)
 
 
@@ -573,13 +589,15 @@ def render_merged_fragment(merge: dict[str, Any], main_basename: str) -> str:
     return "\n".join(parts) + "\n"
 
 
-def load_prior_imports(log_folder: Path) -> tuple[set[str], set[str]]:
+def load_prior_imports(log_folder: Path, mode: str = "sermon") -> tuple[set[str], set[str]]:
     """이전 manifest 들에서 이미 편입된 원고의 경로·sermon_id 를 모은다 (resume 용).
 
     신형 manifest 는 `sources` 배열(source·sermon_id·action)을 갖는다. 충돌로
     건너뛴 원고(`skip_conflict`)는 편입된 것이 아니므로 다음 실행에서 다시 보인다.
     구형 manifest 에는 summary.fragment_modes 의 키가 소스 경로라 그것으로 대신한다
     (구형은 충돌이 있으면 아예 쓰지 못했으므로 전부 편입된 원고다).
+    강의 정리 기록(kind = lecture)은 강의 정리끼리만 본다 — 전에 자료 정리로 넣은 강의안도
+    강의 노트로 다시 정리할 수 있게(설교·자료 정리끼리는 지금처럼 서로의 기록을 본다).
     """
     paths: set[str] = set()
     ids: set[str] = set()
@@ -589,6 +607,8 @@ def load_prior_imports(log_folder: Path) -> tuple[set[str], set[str]]:
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(manifest, dict) or (manifest.get("kind") == "lecture") != (mode == "lecture"):
             continue
         rows = manifest.get("sources")
         if isinstance(rows, list):
@@ -612,10 +632,13 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
     vault = Path(config["vault"]["path"]).expanduser()
     if not vault.exists():
         raise FileNotFoundError(f"vault not found: {vault}")
-    materials = config.get("materials") or {}
-    if mode == "material":
+    section = section_of(mode)
+    # 자료·강의 정리의 설정 칸(materials / lectures) — 폴더·이름 틀·기본 분류가 여기 있다.
+    materials = (config.get(section) or {}) if mode in ("material", "lecture") else {}
+    if mode in ("material", "lecture"):
         if not str(materials.get("main_folder") or "").strip() or not str(materials.get("fragment_folder") or "").strip():
-            raise ValueError("자료 정리 폴더(materials.main_folder · fragment_folder)가 설정에 없습니다 — 첫 설정을 먼저 해 주세요")
+            raise ValueError(f"{MODE_LABEL[mode]} 폴더({section}.main_folder · fragment_folder)가 설정에 없습니다 — "
+                             "첫 설정을 먼저 해 주세요")
         fragment_folder = vault / ensure_relative_folder(materials["fragment_folder"])
     else:
         # 구분별 폴더는 파일마다 달라질 수 있어 아래 루프에서 정한다.
@@ -627,10 +650,14 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
     if fragment_policy == "merge" and "{title}" not in config["naming"].get("fragment_note_pattern", ""):
         # 파일명이 제목과 같지 않으면 같은 조각을 다시 찾을 수 없어 병합이 성립하지 않는다.
         fragment_policy = "skip"
-    files, excluded = walk_inputs(input_path, config, "materials" if mode == "material" else "input")
-    main_pattern = (str(materials.get("main_note_pattern") or "{title}.md") if mode == "material"
+    files, excluded = walk_inputs(input_path, config, section)
+    main_pattern = (str(materials.get("main_note_pattern") or "{title}.md") if mode in ("material", "lecture")
                     else config["naming"]["main_note_pattern"])
+    # 자료 = 설정의 Route 로 고정(새로 들여온 자료). 강의 = 설정의 Route 는 기본값 — 편마다 분석이 고른 값이 먼저다
+    # (이미 한 강의 = 완료 · 준비 중인 강의안 = 작업이 한 폴더에 섞인다). 강의 Outcome 은 설정 값이 있으면 고정.
     fixed_material_route = str(materials.get("route") or "").strip() if mode == "material" else ""
+    default_lecture_route = str(materials.get("route") or "").strip() if mode == "lecture" else ""
+    fixed_lecture_outcome = str(materials.get("outcome") or "").strip() if mode == "lecture" else ""
     llm_fragments = llm_fragments or {}
     llm_word = llm_word or {}
     used_fragment_names: set[str] = set()
@@ -641,7 +668,7 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
     prior_paths: set[str] = set()
     prior_ids: set[str] = set()
     if resume:
-        prior_paths, prior_ids = load_prior_imports(log_folder)
+        prior_paths, prior_ids = load_prior_imports(log_folder, mode)
     for source in files:
         if resume and str(source) in prior_paths:
             # 경로가 일치하면 추출(변환)도 하기 전에 건너뛴다.
@@ -651,7 +678,8 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
             warnings: list[str] = []
             extracted = extract_cached(source) if use_cache else extract_text(source)
             text = str(extracted["text"])
-            meta = material_meta(source, text, config) if mode == "material" else extract_meta(source, text, config)
+            meta = (material_meta(source, text, config, section) if mode in ("material", "lecture")
+                    else extract_meta(source, text, config))
             if resume and str(meta.get("sermon_id") or "") in prior_ids:
                 # 파일이 옮겨지거나 이름이 바뀌어도 같은 원고(sermon_id)면 잡는다.
                 resumed.append({"source": str(source), "match": "sermon_id",
@@ -661,7 +689,7 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
             sermon_kind = str(meta.get("sermon_kind") or "")
             main_name = apply_pattern(main_pattern, note_name_values(meta))
             main_name = unique_name(main_name.removesuffix(".md"), used_main_names)
-            if mode == "material":
+            if mode in ("material", "lecture"):
                 main_path = vault / ensure_relative_folder(materials["main_folder"]) / main_name
             else:
                 main_path = main_folder_for(vault, config, sermon_kind) / main_name
@@ -691,6 +719,20 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
                     word["route"] = validate_allowed([fixed_material_route],
                                                      config["classification"].get("route_values", []),
                                                      warnings, "route(자료 기본값)")
+                if default_lecture_route or fixed_lecture_outcome:
+                    word = word or {"world": [], "outcome": [], "route": [], "doctrine": [], "tags": []}
+                    if default_lecture_route and not word.get("route"):
+                        # 강의 Route 는 기본값 — 이 편의 분석 값(허용 목록 안)이 없을 때만 설정 값을 쓴다.
+                        word["route"] = validate_allowed([default_lecture_route],
+                                                         config["classification"].get("route_values", []),
+                                                         warnings, "route(강의 기본값)")
+                    if fixed_lecture_outcome:
+                        # 강의 Outcome 은 설정 값으로 고정 — 목록에 없는 값이면 알리고 분석 값을 둔다.
+                        fixed = validate_allowed([fixed_lecture_outcome],
+                                                 config["classification"].get("outcome_values", []),
+                                                 warnings, "outcome(강의 설정값)")
+                        if fixed:
+                            word["outcome"] = fixed
 
             main_basename = main_name.removesuffix(".md")
             main_action = "create"
@@ -715,7 +757,8 @@ def build_plan(input_path: Path, config: dict[str, Any], llm_fragments: dict[str
                 basename = frag_name.removesuffix(".md")
                 if fragment_mode == "llm":
                     # 스타일 경고만 남긴다 — 제목을 거부하면 그 조각의 설교 내용이 유실된다.
-                    warnings.extend(check_title_style(fragment["title"], fragment.get("kind", "argument")))
+                    warnings.extend(check_title_style(fragment["title"],
+                                                      title_kind(fragment["title"], fragment.get("kind", "argument"), mode)))
 
                 exists = frag_path.exists()
                 action = "create"
@@ -945,6 +988,8 @@ def write_plan(plan: dict[str, Any], config: dict[str, Any], skip_conflicts: boo
     log_folder.mkdir(parents=True, exist_ok=True)
     manifest = {
         "created": datetime.now().isoformat(timespec="minutes"),
+        # 정리 갈래(sermon·material·lecture) — 검증(verify_output)이 갈래별 표지(「본 강의 적용:」 …)를 본다.
+        "kind": str(plan.get("kind") or "sermon"),
         "written": written,
         "skipped": skipped,
         "merged": merged,
@@ -976,7 +1021,7 @@ def form_preview(plan: dict[str, Any], fragments: int = 2, original_chars: int =
 
     원문 보존 영역은 앞부분만 보인다(토큰 절약) — 그 아래는 원고 그대로라 볼 것이 없다.
     """
-    marker = MATERIAL_MARKER if plan.get("kind") == "material" else SERMON_MARKER
+    marker = marker_of(str(plan.get("kind") or "sermon"))
     for item in plan.get("items") or []:
         main = str(item["main"]["content"])
         head, sep, tail = main.partition(marker)
@@ -995,9 +1040,10 @@ def form_preview(plan: dict[str, Any], fragments: int = 2, original_chars: int =
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("input", help="sermon/material file or folder")
+    parser.add_argument("input", help="sermon/material/lecture file or folder")
     parser.add_argument("--mode", choices=list(MODES), default="sermon",
-                        help="sermon = 설교 정리, material = 자료 정리(materials.* 폴더·형식)")
+                        help="sermon = 설교 정리, material = 자료 정리(materials.* 폴더·형식), "
+                             "lecture = 강의 정리(lectures.* 폴더·형식·기본 분류)")
     parser.add_argument("--show-form", action="store_true",
                         help="첫 원고의 메인 노트·조각 2개를 실제 모양 그대로 함께 낸다(한 틀 확인)")
     parser.add_argument("--review", action="store_true",

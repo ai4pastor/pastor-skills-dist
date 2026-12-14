@@ -2,6 +2,7 @@
 """목사님 볼트를 훑어 폴더·분류 노트 후보를 찾아 준다.
 
     python3 scripts/suggest_folders.py "{볼트 경로}" [--limit 8]
+    python3 scripts/suggest_folders.py "{볼트 경로}" --mode lecture [--lecture-base "{폴더}"]   # 강의 노트·조각 폴더
 
 베이직 스킬은 목사님께 빈칸을 타이핑하게 하지 않는다. 볼트를 먼저 읽고
 "이 폴더가 맞습니까?" 로 물어보기 위한 재료를 만든다.
@@ -35,6 +36,13 @@ BIBLE_WORDS = ["성경", "bible", "구절", "verse"]
 # 자료 정리(a4p-material-import)용 — 설교가 아닌 외부 자료를 두는 폴더
 MATERIAL_WORDS = ["자료", "참고", "reference", "resource", "리소스", "강의", "독서", "책", "논문", "클리핑",
                   "clipping", "문서", "수집", "아카이브", "archive", "인박스", "inbox"]
+# 강의 정리(a4p-lecture-import, --mode lecture)용 — 내가 한 강의 노트·강의 조각을 두는 폴더
+LECTURE_WORDS = ["강의", "lecture", "세미나", "seminar", "교안", "특강", "수업", "강좌", "커리큘럼", "curriculum",
+                 "교육", "education", "워크숍", "workshop", "course"]
+# 조각 폴더로 보는 낱말(「노트」는 강의 노트 폴더와 겹쳐 뺀다)
+LECTURE_FRAGMENT_MARKS = ["조각", "fragment"]
+LECTURE_MAIN_NAME = "강의 노트"
+LECTURE_FRAGMENT_NAME = "강의 조각"
 WORD_NOTE_WORDS = ["word", "분류", "속성", "taxonomy", "체계", "가이드라인", "인덱스"]
 
 # 분류 노트 판별용 접두어 (parse_word_source.py 와 같은 계약)
@@ -174,6 +182,38 @@ def number_prefix(name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def number_scheme(base_number: int | None) -> tuple[int, int]:
+    """(번호 간격, 범위) — 백 단위 폴더(200.) 아래는 10씩(210·220), 십 단위(20.) 아래는 1씩(21·22). 그 밖은 (0, 0) = 번호 없이."""
+    if base_number is not None and base_number >= 100 and base_number % 100 == 0:
+        return 10, 100
+    if base_number is not None and base_number >= 10 and base_number % 10 == 0:
+        return 1, 10
+    return 0, 0
+
+
+def new_child_folder(vault: Path, base_path: Path, name: str, taken: set[int]) -> tuple[str, str]:
+    """base 아래 새 폴더 — (볼트 안 경로, 까닭). 번호 체계가 있으면 있는 번호 **뒤에** 붙인다(사이를 채우지 않는다).
+
+    taken = 이번에 같은 base 에 이미 정한 번호(둘 이상 만들 때) — 정한 번호를 더한다. 번호가 다 찼으면 번호 없이.
+    """
+    base_number = number_prefix(base_path.name)
+    step, span = number_scheme(base_number)
+    if step and base_number is not None:
+        used = set(taken)
+        if (vault / base_path).is_dir():
+            for child in (vault / base_path).iterdir():
+                if child.is_dir():
+                    n = number_prefix(child.name)
+                    if n is not None:
+                        used.add(n)
+        siblings = [n for n in used if base_number < n < base_number + span]
+        number = (max(siblings) if siblings else base_number) + step
+        if number < base_number + span:
+            taken.add(number)
+            return str(base_path / f"{number}. {name}"), f"「{base_path.name}」 번호 체계에 맞춘 새 폴더"
+    return str(base_path / name), "새 폴더"
+
+
 def kind_folders(vault: Path, folders: list[tuple[Path, int]], sermon_candidates: list[dict],
                  kinds: list[str], base: str = "") -> dict:
     """설교 구분마다 넣을 폴더 — 볼트에 이미 있으면 그 폴더, 없으면 볼트 번호 체계에 맞춘 새 이름.
@@ -196,44 +236,84 @@ def kind_folders(vault: Path, folders: list[tuple[Path, int]], sermon_candidates
         hit = kind_for(strip_number_prefix(nfc(rel.name)))
         if hit and hit not in existing and (not base or str(rel).startswith(str(base_path))):
             existing[hit] = str(rel)
-    base_number = number_prefix(base_path.name)
-    used_numbers: set[int] = set()
-    if (vault / base_path).is_dir():
-        for child in (vault / base_path).iterdir():
-            if child.is_dir():
-                n = number_prefix(child.name)
-                if n is not None:
-                    used_numbers.add(n)
     out = []
-    # 번호 간격 — 백 단위 폴더(200.) 아래는 10씩(210·220), 십 단위(20.) 아래는 1씩(21·22). 그 밖은 번호 없이.
-    step = span = 0
-    if base_number is not None and base_number >= 100 and base_number % 100 == 0:
-        step, span = 10, 100
-    elif base_number is not None and base_number >= 10 and base_number % 10 == 0:
-        step, span = 1, 10
-    next_number = None
-    if step:
-        # 새 폴더는 있는 번호 **뒤에** 붙인다(사이를 채우지 않는다).
-        siblings = [n for n in used_numbers if base_number < n < base_number + span]
-        next_number = (max(siblings) if siblings else base_number) + step
+    taken: set[int] = set()
     for kind in kinds:
         if kind in existing:
             out.append({"kind": kind, "path": existing[kind], "exists": True, "why": "볼트에 이미 있는 폴더"})
             continue
-        if next_number is not None:
-            while next_number in used_numbers:
-                next_number += step
-            if next_number >= base_number + span:
-                next_number = None  # 번호가 다 찼으면 번호 없이
-        if next_number is not None:
-            name = f"{next_number}. {kind}"
-            used_numbers.add(next_number)
-            why = f"「{base_path.name}」 번호 체계에 맞춘 새 폴더"
-        else:
-            name = kind
-            why = "새 폴더"
-        out.append({"kind": kind, "path": str(base_path / name), "exists": False, "why": why})
+        # 새 폴더는 있는 번호 **뒤에** 붙인다(사이를 채우지 않는다) — new_child_folder.
+        path, why = new_child_folder(vault, base_path, kind, taken)
+        out.append({"kind": kind, "path": path, "exists": False, "why": why})
     return {"base": str(base_path), "base_exists": (vault / base_path).is_dir(), "folders": out}
+
+
+def leaf_key(name: str) -> str:
+    """폴더 이름 비교용 — 앞 번호·띄어쓰기를 떼고 소문자로(「31. 강의 노트」 → 「강의노트」)."""
+    return re.sub(r"\s+", "", strip_number_prefix(nfc(name))).lower()
+
+
+def lecture_note_folders(folders: list[tuple[Path, int]], limit: int) -> list[dict]:
+    """강의 노트를 둘 만한 폴더 — 강의·세미나·교육 … 낱말. 조각 폴더·설교 폴더는 뒤로 민다."""
+    return candidates(folders, LECTURE_WORDS, limit, avoid=LECTURE_FRAGMENT_MARKS + ["설교", "sermon"])
+
+
+def lecture_folders(vault: Path, folders: list[tuple[Path, int]], limit: int, base: str = "") -> dict:
+    """강의 정리(--mode lecture) — 강의 노트·강의 조각 폴더 후보와, 새로 만들 때의 이름.
+
+    lecture_folders           강의 노트를 둘 만한 폴더(강의·세미나·교육 … 낱말 — 조각·설교 폴더는 뒤로)
+    lecture_fragment_folders  강의 조각 폴더(강의 낱말과 조각 낱말이 함께 든 폴더)
+    lecture_new               새로 만들 때 — main(강의 노트) · fragment(강의 조각). 볼트에 이미 있으면 exists: true.
+                              새 이름은 구분별 폴더와 같은 규칙(있는 번호 뒤에 붙이기). 강의 노트는 강의 영역 폴더
+                              (1순위 후보 경로에서 강의 낱말이 든 가장 위 폴더 · 또는 base) 아래, 강의 조각은 볼트의
+                              조각 폴더(「…조각」) 옆 — 조각 폴더가 없거나 base 를 주면 강의 노트와 같은 곳.
+    """
+    main = lecture_note_folders(folders, limit)
+    fragments = []
+    for rel, md_count in folders:
+        leaf = nfc(rel.name).lower()
+        text = nfc(str(rel)).lower()
+        if any(m in leaf for m in LECTURE_FRAGMENT_MARKS) and any(w.lower() in text for w in LECTURE_WORDS):
+            fragments.append({"path": str(rel), "score": score_folder(rel, LECTURE_WORDS + LECTURE_FRAGMENT_MARKS),
+                              "notes": md_count, "leaf": strip_number_prefix(rel.name)})
+    fragments.sort(key=lambda r: (-r["score"], -r["notes"], r["path"]))
+
+    # 이미 있는 「강의 노트」·「강의 조각」 폴더(앞 번호·띄어쓰기 무시) — 얕은 것이 먼저다.
+    found: dict[str, str] = {}
+    for rel, _ in sorted(folders, key=lambda f: (len(f[0].parts), str(f[0]))):
+        key = leaf_key(rel.name)
+        if key in {leaf_key(LECTURE_MAIN_NAME), leaf_key(LECTURE_FRAGMENT_NAME)}:
+            found.setdefault(key, str(rel))
+    if base:
+        main_base = Path(base)
+    else:
+        top = next((c["path"] for c in main
+                    if not any(m in nfc(Path(c["path"]).name).lower() for m in LECTURE_FRAGMENT_MARKS)
+                    and leaf_key(Path(c["path"]).name) != leaf_key(LECTURE_MAIN_NAME)), "")
+        # 1순위 폴더 경로에서 강의 낱말이 든 가장 위 폴더(「30. 강의/31. 세미나 자료」 → 「30. 강의」) — 새 폴더는 강의 영역 바로 아래에.
+        parts = Path(top).parts if top else ()
+        depth = next((i for i in range(len(parts))
+                      if any(w.lower() in nfc(parts[i]).lower() for w in LECTURE_WORDS)), len(parts) - 1)
+        main_base = Path(*parts[:depth + 1]) if parts else Path("")
+    # 강의 조각은 볼트의 조각 폴더 옆에 — 조각들을 한곳에 모아 두는 볼트가 많다(예: 「10. 노트/14. 설교조각」).
+    frag_folder = next((rel for rel, _ in sorted(folders, key=lambda f: (-score_folder(f[0], LECTURE_FRAGMENT_MARKS),
+                                                                         str(f[0])))
+                        if any(m in nfc(rel.name).lower() for m in LECTURE_FRAGMENT_MARKS)), None)
+    frag_base = frag_folder.parent if frag_folder is not None and not base else main_base
+
+    taken: set[int] = set()
+    shown_base = "" if str(main_base) in ("", ".") else str(main_base)  # 볼트 맨 위면 빈 문자열
+    new: dict[str, object] = {"base": shown_base, "base_exists": (vault / main_base).is_dir()}
+    for role, name, where in (("main", LECTURE_MAIN_NAME, main_base), ("fragment", LECTURE_FRAGMENT_NAME, frag_base)):
+        hit = found.get(leaf_key(name))
+        if hit:
+            new[role] = {"path": hit, "exists": True, "why": "볼트에 이미 있는 폴더"}
+            continue
+        path, why = new_child_folder(vault, where, name, taken if where == main_base else set())
+        if role == "fragment" and frag_folder is not None and where == frag_folder.parent:
+            why = f"조각 폴더 「{frag_folder.name}」 옆 · {why}"
+        new[role] = {"path": path, "exists": False, "why": why}
+    return {"lecture_folders": main, "lecture_fragment_folders": fragments[:limit], "lecture_new": new}
 
 
 def main(argv: list[str]) -> int:
@@ -242,6 +322,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--limit", type=int, default=8)
     parser.add_argument("--kinds", default="", help="설교 구분(쉼표로) — 구분마다 넣을 폴더를 제안한다")
     parser.add_argument("--base", default="", help="구분별 폴더를 둘 설교 폴더(볼트 안 경로). 비우면 설교 폴더 1순위")
+    parser.add_argument("--mode", choices=["sermon", "material", "lecture"], default="sermon",
+                        help="lecture = 강의 조각 폴더 후보(lecture_fragment_folders)와 새로 만들 이름(lecture_new)을 "
+                             "함께 낸다. sermon·material 은 지금 출력 그대로(강의 노트 폴더 후보 lecture_folders 는 늘 나온다)")
+    parser.add_argument("--lecture-base", default="",
+                        help="(--mode lecture) 강의 노트·강의 조각을 새로 만들 폴더(볼트 안 경로). 비우면 강의 폴더 1순위")
     args = parser.parse_args(argv[1:])
 
     vault = Path(args.vault).expanduser()
@@ -264,6 +349,8 @@ def main(argv: list[str]) -> int:
         "fragment_folders": candidates(folders, FRAGMENT_WORDS, args.limit),
         "bible_folders": candidates(folders, BIBLE_WORDS, args.limit),
         "material_folders": candidates(folders, MATERIAL_WORDS, args.limit, avoid=SERMON_WORDS),
+        # 강의 정리(a4p-lecture-import)용 강의 노트 폴더 후보 — 조각 폴더 후보·새 이름은 --mode lecture 에서
+        "lecture_folders": lecture_note_folders(folders, args.limit),
         "word_notes": word_notes,
         "sermon_templates": template_scan.get("sermon_templates") or [],
         "obsidian_settings": template_scan.get("obsidian_settings") or {},
@@ -271,6 +358,10 @@ def main(argv: list[str]) -> int:
     kinds = [k.strip() for k in args.kinds.split(",") if k.strip()]
     if kinds:
         result["kind_folders"] = kind_folders(vault, folders, result["sermon_folders"], kinds, args.base)
+    if args.mode == "lecture":
+        result.update(lecture_folders(vault, folders, args.limit, args.lecture_base))
+        if not result["lecture_folders"]:
+            result["note_lecture"] = "강의 관련 폴더를 찾지 못했습니다 — lecture_new 의 새 폴더를 권합니다."
     if not result["sermon_folders"]:
         result["note_sermon"] = "설교 관련 폴더를 찾지 못했습니다. 새로 만들 폴더 이름을 여쭤보세요."
     if not result["fragment_folders"]:

@@ -3,6 +3,8 @@
 
     python3 scripts/find_sources.py --vaults          # 옵시디언 볼트 후보
     python3 scripts/find_sources.py                   # 설교 원고 폴더 후보
+    python3 scripts/find_sources.py --materials       # 자료 폴더 후보
+    python3 scripts/find_sources.py --lectures        # 강의안 폴더 후보(키노트 .key 도 센다)
     python3 scripts/find_sources.py --root "경로"     # 특정 폴더만 훑기
 
 목사님께 경로를 타이핑하게 하지 않기 위한 스크립트다. 설교 원고는 볼트 안에만
@@ -48,6 +50,11 @@ SERMON_WORDS = ("설교", "말씀", "주일", "예배", "기도회", "새벽", "
 # 자료 정리(--materials) — 설교가 아닌 외부 자료가 있을 만한 폴더
 MATERIAL_WORDS = ("자료", "강의", "수업", "세미나", "독서", "책", "논문", "보고서", "회의", "문서", "참고", "스터디",
                   "lecture", "reading", "report", "paper", "document", "study", "class")
+# 강의 정리(--lectures) — 내가 한 강의안(키노트·파워포인트 …)이 있을 만한 폴더
+LECTURE_WORDS = ("강의안", "강의", "교안", "세미나", "특강", "수업", "강좌", "워크숍", "교육", "커리큘럼",
+                 "lecture", "seminar", "workshop", "course", "class", "curriculum", "slides", "keynote")
+# 강의안은 키노트가 많다 — 강의 찾기에서만 .key(파일·꾸러미)를 문서로 센다(설교·자료 찾기는 그대로).
+KEYNOTE_SUFFIX = ".key"
 SKIP_NAMES = {"node_modules", "__pycache__", "Library", "Applications", "Movies", "Music",
               "Pictures", "Public", "site-packages", "venv", ".venv", "AppData", "Program Files"}
 # 이 이름들은 Library 아래라도 훑는다 (클라우드 동기화 위치)
@@ -175,18 +182,20 @@ def walk(root: Path, max_depth: int, budget: Budget):
             queue.append((child, depth + 1))
 
 
-def inspect_folder(folder: Path) -> dict | None:
-    """문서 파일 개수·형식·최근 수정일. 문서가 없으면 None."""
+def inspect_folder(folder: Path, keynote: bool = False) -> dict | None:
+    """문서 파일 개수·형식·최근 수정일. 문서가 없으면 None. keynote=True(강의 찾기)면 .key 도 문서로 센다."""
     by_suffix: dict[str, int] = {}
     latest = 0.0
     samples: list[str] = []
+    doc_suffixes = DOC_SUFFIXES | {KEYNOTE_SUFFIX} if keynote else DOC_SUFFIXES
+    package_docs = {PAGES_PACKAGE, KEYNOTE_SUFFIX} if keynote else {PAGES_PACKAGE}
     try:
         entries = list(os.scandir(folder))
     except OSError:
         return None
     for entry in entries:
         try:
-            package = entry.is_dir(follow_symlinks=False) and Path(entry.name).suffix.lower() == PAGES_PACKAGE
+            package = entry.is_dir(follow_symlinks=False) and Path(entry.name).suffix.lower() in package_docs
             if not package and not entry.is_file(follow_symlinks=False):
                 continue
         except OSError:
@@ -195,7 +204,7 @@ def inspect_folder(folder: Path) -> dict | None:
         if name.startswith(("~$", "._", ".")):
             continue
         suffix = Path(name).suffix.lower()
-        if suffix not in DOC_SUFFIXES:
+        if suffix not in doc_suffixes:
             continue
         by_suffix[suffix] = by_suffix.get(suffix, 0) + 1
         try:
@@ -207,7 +216,8 @@ def inspect_folder(folder: Path) -> dict | None:
     if not by_suffix:
         return None
     documents = sum(by_suffix.values())
-    readable = sum(count for suffix, count in by_suffix.items() if suffix in READABLE_SUFFIXES)
+    readable_suffixes = READABLE_SUFFIXES | {KEYNOTE_SUFFIX} if keynote else READABLE_SUFFIXES
+    readable = sum(count for suffix, count in by_suffix.items() if suffix in readable_suffixes)
     return {"by_suffix": dict(sorted(by_suffix.items(), key=lambda kv: -kv[1])),
             "documents": documents, "readable": readable, "samples": samples,
             "latest_modified": time.strftime("%Y-%m-%d", time.localtime(latest)) if latest else ""}
@@ -240,7 +250,7 @@ def score_folder(folder: Path, info: dict, words: tuple[str, ...] = SERMON_WORDS
 YEAR_NAME_RE = re.compile(r"^(?:19|20)\d{2}(?:년)?$")
 
 
-def rollup(candidates: list[dict], roots: list[Path], words: tuple[str, ...]) -> list[dict]:
+def rollup(candidates: list[dict], roots: list[Path], words: tuple[str, ...], keynote: bool = False) -> list[dict]:
     """하위 폴더 여럿(연도별 2024·2025 … 또는 설교 폴더 아래 부서별)에 나뉜 원고를 위 폴더 하나로 묶는다.
 
     목사님은 「설교 원고」 한 곳을 고르면 되고, 그 아래 연도 폴더를 하나씩 고르지 않아도 된다.
@@ -264,7 +274,7 @@ def rollup(candidates: list[dict], roots: list[Path], words: tuple[str, ...]) ->
         documents = readable = 0
         latest = ""
         samples: list[str] = []
-        own = inspect_folder(Path(parent))
+        own = inspect_folder(Path(parent), keynote)
         for part in kids + ([own] if own else []):
             for suffix, count in part["by_suffix"].items():
                 by_suffix[suffix] = by_suffix.get(suffix, 0) + count
@@ -289,6 +299,7 @@ def find_sermon_folders(roots: list[Path], limit: int, words: tuple[str, ...] = 
     candidates: list[dict] = []
     seen: set[Path] = set()
     root_report: list[dict] = []
+    keynote = words is LECTURE_WORDS  # 강의안 찾기 — 키노트(.key)도 문서로 센다
 
     for root in roots:
         exists = root.is_dir()
@@ -299,7 +310,7 @@ def find_sermon_folders(roots: list[Path], limit: int, words: tuple[str, ...] = 
             if folder in seen:
                 continue
             seen.add(folder)
-            info = inspect_folder(folder)
+            info = inspect_folder(folder, keynote)
             if not info:
                 continue
             score, why = score_folder(folder, info, words)
@@ -312,7 +323,7 @@ def find_sermon_folders(roots: list[Path], limit: int, words: tuple[str, ...] = 
                                "why": why, **info})
 
     # 두 번 묶는다 — 「설교/2024/대예배」처럼 두 겹으로 나뉜 경우도 「설교」 하나로.
-    candidates = rollup(rollup(candidates, roots, words), roots, words)
+    candidates = rollup(rollup(candidates, roots, words, keynote), roots, words, keynote)
     candidates.sort(key=lambda r: (-r["score"], -r["documents"], r["path"]))
     shown = candidates[:limit]
     # Pages 앱의 기본 저장 위치(iCloud Drive › Pages)는 점수와 상관없이 후보에 넣는다 — 설교를 Pages 로 쓰는 분은
@@ -338,7 +349,7 @@ def find_sermon_folders(roots: list[Path], limit: int, words: tuple[str, ...] = 
         result["note_truncated"] = ("탐색 예산을 넘겨 일부만 훑었습니다. 원고가 있는 폴더를 아시면 "
                                    "--root 로 그 폴더만 지정해 주세요.")
     if not candidates:
-        what = "자료" if words is MATERIAL_WORDS else "설교 원고"
+        what = "자료" if words is MATERIAL_WORDS else ("강의안" if keynote else "설교 원고")
         result["note"] = (f"{what} 폴더를 찾지 못했습니다. 폴더를 여쭤보시고, 클라우드라면 "
                           "먼저 컴퓨터에 동기화(또는 내려받기)되어 있어야 읽을 수 있다고 알려 주세요.")
     return result
@@ -380,6 +391,8 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="설교 원고 폴더·옵시디언 볼트 탐색")
     parser.add_argument("--vaults", action="store_true", help="옵시디언 볼트를 찾는다")
     parser.add_argument("--materials", action="store_true", help="설교가 아닌 자료 폴더 후보를 찾는다(자료 정리)")
+    parser.add_argument("--lectures", action="store_true",
+                        help="내가 한 강의안 폴더 후보를 찾는다(강의 정리 — 키노트 .key 도 센다)")
     parser.add_argument("--root", action="append", default=[], help="이 폴더만 훑는다 (여러 번 지정 가능)")
     parser.add_argument("--limit", type=int, default=10)
     args = parser.parse_args(argv[1:])
@@ -388,7 +401,8 @@ def main(argv: list[str]) -> int:
     if args.vaults:
         result = find_vaults(roots, args.limit)
     else:
-        result = find_sermon_folders(roots, args.limit, MATERIAL_WORDS if args.materials else SERMON_WORDS)
+        words = LECTURE_WORDS if args.lectures else (MATERIAL_WORDS if args.materials else SERMON_WORDS)
+        result = find_sermon_folders(roots, args.limit, words)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

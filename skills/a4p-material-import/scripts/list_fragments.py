@@ -36,9 +36,11 @@ except (AttributeError, ValueError):
 
 
 def fragment_folder_of(config: dict, mode: str = "sermon") -> str:
-    """설교 조각 폴더(output) 또는 자료 조각 폴더(materials) — 두 조각 묶음은 따로 대조한다."""
+    """설교 조각 폴더(output) · 자료 조각 폴더(materials) · 강의 조각 폴더(lectures) — 조각 묶음마다 따로 대조한다."""
     if mode == "material":
         return str((config.get("materials") or {}).get("fragment_folder") or "")
+    if mode == "lecture":
+        return str((config.get("lectures") or {}).get("fragment_folder") or "")
     return str(config["output"]["fragment_folder"])
 
 
@@ -169,8 +171,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--top", type=int, default=5, help="초안당 후보 수 (매치 모드)")
     parser.add_argument("--threshold", type=float, default=0.55, help="후보 최소 유사도 (매치 모드)")
     parser.add_argument("--extra", help="이번 배치 청크 JSON(파일/폴더)의 제목도 대조에 포함")
-    parser.add_argument("--mode", choices=["sermon", "material"], default="sermon",
-                        help="sermon = 설교 조각 폴더, material = 자료 조각 폴더(materials.fragment_folder)")
+    parser.add_argument("--mode", choices=["sermon", "material", "lecture"], default="sermon",
+                        help="sermon = 설교 조각 폴더, material = 자료 조각 폴더(materials.fragment_folder), "
+                             "lecture = 강의 조각 폴더(lectures.fragment_folder)")
     args = parser.parse_args(argv[1:])
 
     config = load_config(args.config)

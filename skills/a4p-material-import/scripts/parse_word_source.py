@@ -5,6 +5,7 @@
     python3 scripts/parse_word_source.py "{노트}" --prefix world=🌍 --prefix doctrine=✝
     python3 scripts/parse_word_source.py "{노트}" --generic
     python3 scripts/parse_word_source.py --explain
+    python3 scripts/parse_word_source.py "{노트}" --lecture --brief   # 강의 정리 추천(Route 완료 · Outcome 강의 · 조각 World)
     python3 scripts/parse_word_source.py "{대시보드}" --fill-config "{config}"                  # 미리보기
     python3 scripts/parse_word_source.py "{대시보드}" --fill-config "{config}" --approve WRITE  # 설정에 넣기
 
@@ -367,6 +368,47 @@ def material_subset(parsed: dict) -> dict:
     }
 
 
+LECTURE_WORDS = ("강의",)
+LECTURE_FRAGMENT_WORDS = ("강의 조각", "강의조각")
+
+
+def lecture_subset(parsed: dict) -> dict:
+    """강의 정리에 쓰는 추천 — 값은 분류표 글자 그대로, 맞는 값이 없으면 비운다(지어내지 않는다).
+
+    Route    「완료」 성격 값(이미 한 강의) — 설정 lectures.route 의 기본값. 준비 중인 강의안은 편마다 「작업」.
+    Outcome  「강의」 낱말이 든 값 — 설정 lectures.outcome(고정).
+    World    「강의 조각」이 든 값 — 강의 조각의 World(설정 lectures.fragment_world).
+    """
+    axes = parsed.get("axes", {})
+    world_values = list((axes.get("world", {}) or {}).get("values") or [])
+    outcome_values = list((axes.get("outcome", {}) or {}).get("values") or [])
+    route_values = list((axes.get("route", {}) or {}).get("values") or [])
+    route_hits = [v for v in route_values if has_word(v, DONE_WORDS)]
+    # 「강의」 그 낱말인 값(🏷️ 강의)을 먼저 — 「강의 수강」 같은 값보다 앞에 둔다.
+    outcome_hits = sorted((v for v in outcome_values if has_word(v, LECTURE_WORDS)),
+                          key=lambda v: value_key(v) != "강의")
+    fragment_hits = [v for v in world_values if has_word(v, LECTURE_FRAGMENT_WORDS)]
+    asks: list[str] = []
+    if route_hits:
+        asks.append(f"이미 하신 강의안이라 진행 단계는 '{route_hits[0]}' 를 기본으로 넣겠습니다"
+                    "(준비 중인 강의안은 그 편만 「작업」 성격 값으로). 괜찮으신가요?")
+    elif route_values:
+        asks.append(f"강의안의 진행 단계(Route)는 어느 값을 기본으로 쓸까요? ({' · '.join(route_values[:6])})")
+    if outcome_hits:
+        asks.append(f"활용 목적(Outcome)은 '{outcome_hits[0]}' 로 넣겠습니다. 맞습니까?")
+    elif outcome_values:
+        asks.append("분류표에 「강의」 목적 값이 없습니다 — 가장 가까운 값을 고르시거나, 비워 두면 강의마다 분석이 고릅니다.")
+    if fragment_hits:
+        asks.append(f"강의 조각의 분류(World)는 '{fragment_hits[0]}' 로 넣겠습니다. 맞습니까?")
+    return {
+        "world": {"count": len(world_values), "fragment_recommended": fragment_hits[0] if fragment_hits else "",
+                  "note": "강의 조각의 World — 추천 값이 없으면 조각 내용에 맞는 값을 전체 목록에서 하나 고릅니다."},
+        "outcome": {"values": outcome_values, "recommended": outcome_hits[0] if outcome_hits else ""},
+        "route": {"values": route_values, "recommended": route_hits[0] if route_hits else "", "scalar": True},
+        "ask": asks,
+    }
+
+
 # 값 앞 표지 이모지 세기 — 한 묶음으로 보는 것: ZWJ 로 이은 이모지(가족 등) · 국기(지역 글자 둘) · 피부색 ·
 # 변이 선택자 · 키캡. 보이지 않는 글자를 소스에 넣지 않으려고 코드값으로 적는다.
 ZWJ = 0x200D
@@ -442,7 +484,7 @@ def fill_config(config_path: Path, parsed: dict, note_path: Path, d_info: dict, 
     """분류표의 값 전체를 글자 그대로 설정의 허용 목록에 넣는다(미리보기 → --approve WRITE).
 
     설교용으로 좁힌 목록·표지 없는 값(1.8.1 설정)도 여기서 대시보드 전체로 바로잡는다. 설정에서
-    값을 가리키는 곳(구분별 World · 조각 World · 자료 Route)도 같은 글자로 맞춘다.
+    값을 가리키는 곳(구분별 World · 조각 World · 자료 Route · 강의 조각 World·Route·Outcome)도 같은 글자로 맞춘다.
     """
     try:
         cfg = json.loads(config_path.read_text(encoding="utf-8"))
@@ -521,6 +563,10 @@ def fill_config(config_path: Path, parsed: dict, note_path: Path, d_info: dict, 
     if materials:
         materials["fragment_world"] = fix_ref("materials.fragment_world", materials.get("fragment_world"), "world")
         materials["route"] = fix_ref("materials.route", materials.get("route"), "route")
+    lectures = planned.get("lectures") or {}
+    for key, axis in (("fragment_world", "world"), ("route", "route"), ("outcome", "outcome")):
+        if key in lectures:  # 강의 정리 설정이 있을 때만 — 없는 칸을 새로 만들지 않는다
+            lectures[key] = fix_ref(f"lectures.{key}", lectures.get(key), axis)
 
     counts = " · ".join(f"{label} {len(lists[a]) if lists[a] else changes[a]['before']}"
                         for a, label in (("world", "World"), ("outcome", "Outcome"),
@@ -634,6 +680,8 @@ def main(argv: list[str]) -> int:
                         help="설교 임포트에 쓰이는 부분집합(설교 World·Outcome·Route 추천)을 함께 계산")
     parser.add_argument("--material", action="store_true",
                         help="자료 정리에 쓰이는 추천(Route 「입력」)을 함께 계산")
+    parser.add_argument("--lecture", action="store_true",
+                        help="강의 정리에 쓰이는 추천(Route 「완료」 · Outcome 「강의」 · 조각 World 「강의 조각」)을 함께 계산")
     parser.add_argument("--explain", action="store_true", help="파싱 계약을 출력")
     parser.add_argument("--fill-config", default="", metavar="CONFIG",
                         help="분류표 값 전체를 글자 그대로 설정 허용 목록에 넣는다(기본은 미리보기)")
@@ -692,6 +740,8 @@ def main(argv: list[str]) -> int:
             result["sermon_subset"] = sermon_subset(result)
     if args.material and result.get("mode") != "generic":
         result["material_subset"] = material_subset(result)
+    if args.lecture and result.get("mode") != "generic":
+        result["lecture_subset"] = lecture_subset(result)
     # D축(Doctrine/Discipline) — 같은 폴더의 WORD 템플릿·대시보드 어느 쪽에 적혀 있어도 읽는다.
     d_info = detect_d_axis(text)
     if not d_info["d_axis"]:

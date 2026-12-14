@@ -33,7 +33,10 @@ LABEL_TAILS = (
 # Korean sentence-final endings that indicate a proposition.
 CLAIM_TAILS = ("다", "라", "까", "요", "자", "냐", "오", "죠", "군", "네")
 
-TITLE_LIMITS = {"argument": (10, 20), "illustration": (15, 25)}
+TITLE_LIMITS = {"argument": (10, 20), "illustration": (15, 25), "practice": (15, 25)}
+# 강의 조각의 실습·도구 표지(🛠️) — 소스에 보이지 않는 글자(U+FE0F)를 넣지 않으려고 코드값으로 적는다.
+PRACTICE_BASE = chr(0x1F6E0)
+PRACTICE_MARK = PRACTICE_BASE + chr(0xFE0F)
 
 
 def nfc(value: str) -> str:
@@ -144,16 +147,55 @@ def strip_markdown_link(value: str) -> str:
     return strip_wikilink(value)
 
 
+def is_practice_title(title: str) -> bool:
+    """강의 조각의 실습·도구 제목(🛠️ 로 시작)인가 — 변이 선택자(U+FE0F)는 있어도 없어도 같다."""
+    return strip_vs(nfc(title)).strip().startswith(PRACTICE_BASE)
+
+
+def practice_title_ok(title: str) -> bool:
+    """「🛠️ {도구·실습 이름} - {핵심}」 꼴인가 — 표지 뒤 띄어쓰기와 ` - ` 둘 다 있어야 한다."""
+    return re.match(rf"^{PRACTICE_BASE} .+ - .+$", strip_vs(nfc(title)).strip()) is not None
+
+
+def title_kind(title: str, kind: str = "argument", mode: str = "sermon") -> str:
+    """제목 모양을 볼 종류 — 제목 표지가 먼저: 💡 → illustration · 🛠️ → practice(강의 갈래만) · 그다음 kind.
+
+    practice(🛠️ 실습·도구)는 강의 갈래에만 있다 — 설교·자료 갈래에서는 지금까지처럼 주장 조각으로 본다.
+    """
+    text = nfc(title).strip()
+    if text.startswith("💡"):
+        return "illustration"
+    if mode == "lecture" and is_practice_title(text):
+        return "practice"
+    kind = str(kind or "argument")
+    if kind == "practice" and mode != "lecture":
+        return "argument"
+    return kind
+
+
 def check_title_style(title: str, kind: str = "argument") -> list[str]:
     """Return style warnings for a fragment title. Never rejects — only warns.
 
     Rejecting a title would drop that fragment's sermon content, so the caller
     reports these to the pastor and keeps the fragment.
+    kind="practice"(강의 조각 🛠️ 실습·도구)는 예화처럼 「표지 이름 - 핵심」 꼴을 본다 — 강의 갈래에서만 이 kind 로 부른다.
     """
     warnings: list[str] = []
     text = nfc(title).strip()
     if not text:
         return ["제목이 비어 있음"]
+
+    if kind == "practice":
+        low, high = TITLE_LIMITS["practice"]
+        bare = strip_vs(text)
+        body = bare[1:].strip() if bare.startswith(PRACTICE_BASE) else text
+        if not low <= len(body) <= high:
+            warnings.append(f"제목 '{text}': 실습·도구 제목 권장 길이 {low}~{high}자, 현재 {len(body)}자")
+        if not bare.startswith(PRACTICE_BASE + " "):
+            warnings.append(f"제목 '{text}': 실습·도구 조각은 '{PRACTICE_MARK} '로 시작해야 함")
+        if " - " not in body:
+            warnings.append(f"제목 '{text}': 실습·도구 제목은 '{{도구·실습 이름}} - {{핵심}}' 형식")
+        return warnings
 
     is_illustration = kind == "illustration" or text.startswith("💡")
     low, high = TITLE_LIMITS["illustration" if is_illustration else "argument"]

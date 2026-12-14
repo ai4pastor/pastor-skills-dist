@@ -12,6 +12,7 @@ Checks:
 - classification values keep their emoji prefix (classification.require_value_prefix)
 - the sermon-kind property is a declared value and matches the planned kind
 - tags contain no whitespace
+- 💡 fragments end with the branch's apply line (강의 기록이면 「본 강의 적용:」), 🛠️·other fragments carry none
 - configured Bible link style is respected
 - Bible links without a note are reported as warnings (bible.note_folder)
 
@@ -40,9 +41,11 @@ except (AttributeError, ValueError):
 WIKILINK_RE = re.compile(r"^## \[\[(?P<name>[^\]]+)\]\]", re.MULTILINE)
 FRONTMATTER_RE = re.compile(r"\A---\n(?P<body>.*?)\n---(?:\n|\Z)", re.DOTALL)
 MAIN_NOTE_MARKER = "# 원본 설교문"
-# 설교 메인 노트는 「# 원본 설교문」, 자료 메인 노트는 「# 원문」 아래에 원고를 그대로 보존한다.
-MAIN_MARKER_RE = re.compile(r"^# (?:원본 설교문|원문)\s*$", re.MULTILINE)
-APPLY_PREFIXES = ("본 설교 적용:", "본 자료 적용:")
+# 설교 메인 노트는 「# 원본 설교문」, 자료 메인 노트는 「# 원문」, 강의 노트는 「# 강의안 원문」 아래에 원고를 그대로 보존한다.
+MAIN_MARKER_RE = re.compile(r"^# (?:원본 설교문|원문|강의안 원문)\s*$", re.MULTILINE)
+APPLY_PREFIXES = ("본 설교 적용:", "본 자료 적용:", "본 강의 적용:")
+# 갈래마다 💡 조각 끝 글머리 짝. 기록(manifest)에 갈래가 적혀 있으면 강의는 「본 강의 적용:」만 받는다.
+APPLY_BY_KIND = {"lecture": "본 강의 적용:"}
 
 
 def split_generated(text: str) -> tuple[str, bool]:
@@ -106,22 +109,31 @@ def allowlists_for(config: dict) -> dict[str, list[str]]:
         "doctrine": list(cls.get("doctrine_values", [])),
     }
     # 조각 world 는 config 에서 직접 지정하므로 world_values 에 없어도 허용값이다.
-    for fixed in (cls.get("fragment_world"), (config.get("materials") or {}).get("fragment_world")):
+    for fixed in (cls.get("fragment_world"), (config.get("materials") or {}).get("fragment_world"),
+                  (config.get("lectures") or {}).get("fragment_world")):
         fixed = str(fixed or "").strip()
         if fixed and lists["world"]:
             lists["world"].append(fixed)
     return lists
 
 
-def check_fragment_form(path: Path, fields: dict[str, dict], text: str, config: dict, sink: list[str]) -> None:
-    """조각 노트가 메인 노트와 같은 틀인가 — 조각마다 W·O·R·tags, 💡 제목 ⇔ 「본 … 적용:」 짝."""
+def check_fragment_form(path: Path, fields: dict[str, dict], text: str, config: dict, sink: list[str],
+                        kind: str = "") -> None:
+    """조각 노트가 메인 노트와 같은 틀인가 — 조각마다 W·O·R·tags, 💡 제목 ⇔ 「본 … 적용:」 짝.
+
+    kind 는 기록(manifest)의 정리 갈래 — 강의(lecture)면 💡 짝은 「본 강의 적용:」만 받는다.
+    🛠️ 실습·도구 조각(강의)은 💡 가 아니므로 「본 … 적용:」 줄이 없어야 한다.
+    """
     cls = config["classification"]
     _, bullets, _ = parse_bullets(text)
     last = bullets[-1].strip() if bullets else ""
     # 조각 파일명 형식에 접두어가 붙은 옛 설정도 있다(`{sermon_id}_{index}_{title}`) — 이름 어디든 💡 를 본다.
     is_illustration = "💡" in path.stem
-    if is_illustration and not last.startswith(APPLY_PREFIXES):
-        sink.append(f"💡 조각의 마지막 글머리가 「본 설교 적용:」(자료는 「본 자료 적용:」)이 아닙니다: {path}")
+    expected = APPLY_BY_KIND.get(kind)
+    if is_illustration and expected and not last.startswith(expected):
+        sink.append(f"💡 조각의 마지막 글머리가 「{expected}」이 아닙니다: {path}")
+    elif is_illustration and not last.startswith(APPLY_PREFIXES):
+        sink.append(f"💡 조각의 마지막 글머리가 「본 설교 적용:」(자료는 「본 자료 적용:」 · 강의는 「본 강의 적용:」)이 아닙니다: {path}")
     if not is_illustration and any(b.strip().startswith(APPLY_PREFIXES) for b in bullets):
         sink.append(f"💡가 아닌 조각에 「본 … 적용:」 줄이 있습니다(적용은 → 로): {path}")
     if not cls.get("use_word") or cls.get("fragment_word", "full") != "full":
@@ -268,9 +280,12 @@ def verify_manifest(manifest_path: Path, config_path: str | None = None) -> dict
     config = load_config(config_path) if config_path else None
     vault = Path(config["vault"]["path"]).expanduser().resolve() if config else None
     fragment_folders: list[Path] = []
+    # 정리 갈래 — 쓰기 기록(manifest)에 적혀 있다(옛 기록에는 없다 → 갈래별 짝 검사를 하지 않는다).
+    kind = str(manifest.get("kind") or "")
     if config:
         base = Path(config["vault"]["path"]).expanduser()
-        for folder in (config["output"].get("fragment_folder"), (config.get("materials") or {}).get("fragment_folder")):
+        for folder in (config["output"].get("fragment_folder"), (config.get("materials") or {}).get("fragment_folder"),
+                       (config.get("lectures") or {}).get("fragment_folder")):
             if str(folder or "").strip():
                 fragment_folders.append(base / str(folder))
 
@@ -307,7 +322,7 @@ def verify_manifest(manifest_path: Path, config_path: str | None = None) -> dict
 
     for main in main_files:
         text = main.read_text(encoding="utf-8")
-        # "# 원본 설교문"(자료는 "# 원문") 이후는 원고를 그대로 보존한 영역이다. 원고에
+        # "# 원본 설교문"(자료는 "# 원문", 강의는 "# 강의안 원문") 이후는 원고를 그대로 보존한 영역이다. 원고에
         # 원래 있던 [[링크]]는 import가 만든 것이 아니므로 검사하지 않는다 —
         # 여기서 이슈를 내면 모델이 원본 본문을 "고치려" 들게 된다 (원본 보존 위반).
         generated = split_generated(text)[0]
@@ -337,7 +352,7 @@ def verify_manifest(manifest_path: Path, config_path: str | None = None) -> dict
             check_sermon_kind(entry["path"], fields, config, entry["kind"] == "main",
                               str(entry.get("sermon_kind") or ""), local)
             if entry["kind"] == "fragment" and entry["action"] == "create":
-                check_fragment_form(entry["path"], fields, note_text, config, local)
+                check_fragment_form(entry["path"], fields, note_text, config, local, kind)
             sink.extend(prefix + msg for msg in local)
 
         note_folder = str(config["bible"].get("note_folder") or "").strip()

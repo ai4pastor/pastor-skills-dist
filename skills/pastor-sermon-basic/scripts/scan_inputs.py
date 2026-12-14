@@ -75,7 +75,7 @@ def package_size(path: Path) -> int:
 
 
 def declared_types(config: dict | None, section: str = "input") -> set[str]:
-    """설정에 적힌 가져올 형식. section = input(설교) 또는 materials(자료)."""
+    """설정에 적힌 가져올 형식. section = input(설교) · materials(자료) · lectures(강의)."""
     raw = ((config or {}).get(section, {}) or {}).get("file_types") or []
     return {f".{str(t).lower().lstrip('.')}" for t in raw}
 
@@ -120,6 +120,12 @@ def scan(path: Path, config: dict | None = None, section: str = "input") -> dict
             skipped.append({"path": str(p), "name": p.name, "reason": "unsupported_type",
                             "note": f"{suffix or '확장자 없음'} 은 아직 읽지 못합니다. "
                                     ".hwp / .hwpx / .docx / .pdf / .txt 중 하나로 저장해 주세요"})
+            continue
+        if suffix == ".key" and section == "input" and suffix not in declared:
+            # 설교 폴더의 키노트는 대개 설교 슬라이드다 — 원고로 가져올지 묻지 않고 1.9.0 전처럼 건너뛴다.
+            skipped.append({"path": str(p), "name": p.name, "reason": "slides_not_manuscript",
+                            "note": "키노트(.key)는 설교 원고로 정리하지 않습니다(설교 슬라이드). "
+                                    "강의안이면 강의 정리(a4p-lecture-import)로 정리하세요"})
             continue
 
         word = exclude_hit(p, config, section) if not is_source(path) else ""
@@ -193,8 +199,9 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="설교 원본·자료 스캔")
     parser.add_argument("input")
     parser.add_argument("--config", help="config.json 경로 (file_types 범위 판정용)")
-    parser.add_argument("--mode", choices=["sermon", "material"], default="sermon",
-                        help="sermon = input.file_types, material = materials.file_types 로 범위 판정")
+    parser.add_argument("--mode", choices=["sermon", "material", "lecture"], default="sermon",
+                        help="sermon = input.file_types, material = materials.file_types, "
+                             "lecture = lectures.file_types 로 범위 판정")
     args = parser.parse_args(argv[1:])
 
     path = Path(args.input).expanduser()
@@ -202,7 +209,7 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"error": f"경로를 찾을 수 없습니다: {path}"}, ensure_ascii=False))
         return 1
     config = load_config(args.config) if args.config else None
-    section = "materials" if args.mode == "material" else "input"
+    section = {"material": "materials", "lecture": "lectures"}.get(args.mode, "input")
     print(json.dumps(scan(path, config, section), ensure_ascii=False, indent=2))
     return 0
 

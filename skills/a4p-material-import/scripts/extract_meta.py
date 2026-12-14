@@ -363,13 +363,14 @@ def bible_enabled(config: dict[str, Any]) -> bool:
     return bool((config.get("bible") or {}).get("enabled", True))
 
 
-def material_meta(path: Path, text: str, config: dict[str, Any]) -> dict[str, Any]:
+def material_meta(path: Path, text: str, config: dict[str, Any], section: str = "materials") -> dict[str, Any]:
     """자료(설교가 아닌 외부 문서)의 메타 — 설교 규칙(구분 표시·본문)은 쓰지 않는다.
 
     제목은 materials.title_source 에 따라 파일 이름(앞뒤 날짜는 떼어 날짜로) 또는 문서 첫 줄(제목줄)에서 온다.
     어느 쪽이든 비면 다른 쪽으로 채운다. 이름에 날짜가 없으면 materials.date_fallback(파일 날짜 / 문서 안 날짜).
+    강의안은 같은 규칙을 lectures.* 칸으로 쓴다(section="lectures").
     """
-    materials = config.get("materials") or {}
+    materials = config.get(section) or {}
     no_markers = {**config, "naming": {**config.get("naming", {}), "target_markers": [],
                                        "target_from_folder": False}}
     meta = parse_filename(path, no_markers)
@@ -435,14 +436,33 @@ def extract_meta(path: Path, text: str, config: dict[str, Any]) -> dict[str, Any
     }
 
 
+# 정리 갈래 → 설정 칸. 설교는 extract_meta(설교 규칙), 자료·강의는 material_meta(그 칸의 제목·날짜 방식).
+MODE_SECTION = {"material": "materials", "lecture": "lectures"}
+
+
+def meta_for(path: Path, text: str, config: dict[str, Any], mode: str = "sermon") -> dict[str, Any]:
+    section = MODE_SECTION.get(mode)
+    return material_meta(path, text, config, section) if section else extract_meta(path, text, config)
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) < 2:
-        print("usage: extract_meta.py <file> [config.json]", file=sys.stderr)
+    usage = "usage: extract_meta.py <file> [config.json] [--mode sermon|material|lecture]"
+    args = list(argv[1:])
+    mode = "sermon"
+    if "--mode" in args:
+        at = args.index("--mode")
+        if at + 1 >= len(args) or args[at + 1] not in ("sermon", *MODE_SECTION):
+            print(usage, file=sys.stderr)
+            return 2
+        mode = args[at + 1]
+        del args[at:at + 2]
+    if not args:
+        print(usage, file=sys.stderr)
         return 2
-    path = Path(argv[1]).expanduser()
-    config = load_config(argv[2]) if len(argv) >= 3 else default_config()
+    path = Path(args[0]).expanduser()
+    config = load_config(args[1]) if len(args) >= 2 else default_config()
     text = path.read_text(encoding="utf-8") if path.suffix.lower() in {".md", ".txt"} else ""
-    print(json.dumps(extract_meta(path, text, config), ensure_ascii=False, indent=2))
+    print(json.dumps(meta_for(path, text, config, mode), ensure_ascii=False, indent=2))
     return 0
 
 

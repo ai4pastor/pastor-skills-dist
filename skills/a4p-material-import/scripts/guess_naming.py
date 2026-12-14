@@ -6,6 +6,7 @@
     python3 scripts/guess_naming.py "{폴더}" --date-fallback file|text|none     # 날짜 없는 원고를 정한 뒤 다시
     python3 scripts/guess_naming.py "{폴더}" --default-kind 주일대예배            # 구분 단서 없는 원고를 이 구분으로
     python3 scripts/guess_naming.py "{자료 폴더}" --mode material                 # 자료 정리 — 노트 이름 예시 세 가지
+    python3 scripts/guess_naming.py "{강의안 폴더}" --mode lecture                # 강의 정리 — 같은 세 가지(lectures.* 칸)
 
 온보딩 STEP 2(분석 결과) · STEP 3(어떤 설교) · STEP 4(노트 이름 규칙)의 재료다. 목사님께 「파일명 규칙이
 있으세요?」라고 묻지 않고, 파일을 먼저 읽어 「이렇게 정리돼 있습니다, 맞습니까?」로 확인받는다.
@@ -617,19 +618,23 @@ def analyze(folders: list[Path], args: argparse.Namespace) -> dict:
     }
 
 
-def material_analyze(folders: list[Path], args: argparse.Namespace) -> dict:
-    """자료 정리 — 노트 이름 세 가지(문서 제목 · 파일 이름 · 날짜_제목)를 내 자료로 보여 준다."""
+def material_analyze(folders: list[Path], args: argparse.Namespace, mode: str = "material") -> dict:
+    """자료·강의 정리 — 노트 이름 세 가지(문서 제목 · 파일 이름 · 날짜_제목)를 내 파일로 보여 준다.
+
+    강의(mode="lecture")는 같은 세 가지를 lectures.* 칸(제목 방식 · 이름 틀 · 날짜 방식)으로 낸다.
+    """
+    section = "lectures" if mode == "lecture" else "materials"
     base = default_config()
-    suffixes = {f".{t}" for t in base["materials"]["file_types"]} & set(SUPPORTED)
+    suffixes = {f".{t}" for t in base[section]["file_types"]} & set(SUPPORTED)
     rows, truncated = collect(folders, args.limit)
     rows = [(root, path) for root, path in rows if path.suffix.lower() in suffixes]
     options = {
-        "문서 제목": {"materials.title_source": "text", "materials.main_note_pattern": "{title}.md",
-                   "materials.date_fallback": ""},
-        "파일 이름": {"materials.title_source": "filename", "materials.main_note_pattern": "{title}.md",
-                  "materials.date_fallback": ""},
-        "날짜_제목": {"materials.title_source": "text", "materials.main_note_pattern": "{yymmdd}_{title}.md",
-                  "materials.date_fallback": "file"},
+        "문서 제목": {f"{section}.title_source": "text", f"{section}.main_note_pattern": "{title}.md",
+                   f"{section}.date_fallback": ""},
+        "파일 이름": {f"{section}.title_source": "filename", f"{section}.main_note_pattern": "{title}.md",
+                  f"{section}.date_fallback": ""},
+        "날짜_제목": {f"{section}.title_source": "text", f"{section}.main_note_pattern": "{yymmdd}_{title}.md",
+                  f"{section}.date_fallback": "file"},
     }
     examples = []
     generic = 0
@@ -646,8 +651,8 @@ def material_analyze(folders: list[Path], args: argparse.Namespace) -> dict:
             for key, value in values.items():
                 section, field = key.split(".", 1)
                 cfg[section][field] = value
-            meta = material_meta(path, text, cfg)
-            names[label] = apply_pattern(cfg["materials"]["main_note_pattern"], note_name_values(meta))
+            meta = material_meta(path, text, cfg, section)
+            names[label] = apply_pattern(cfg[section]["main_note_pattern"], note_name_values(meta))
         entry = {"file": path.name, "names": names}
         if note:
             entry["note"] = note
@@ -657,7 +662,7 @@ def material_analyze(folders: list[Path], args: argparse.Namespace) -> dict:
     for _root, path in rows:
         by_suffix[path.suffix.lower()] = by_suffix.get(path.suffix.lower(), 0) + 1
     return {
-        "mode": "material",
+        "mode": mode,
         "folders": [str(f) for f in folders],
         "files_scanned": len(rows),
         "truncated": truncated,
@@ -691,7 +696,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--date-fallback", choices=["file", "text", "none"],
                         help="이름에 날짜가 없는 원고 — file 파일 날짜 / text 원고 안 날짜 / none 날짜 없이")
     parser.add_argument("--default-kind", default="", help="구분 단서가 없는 원고를 이 구분으로 본다")
-    parser.add_argument("--mode", choices=["sermon", "material"], default="sermon")
+    parser.add_argument("--mode", choices=["sermon", "material", "lecture"], default="sermon")
     args = parser.parse_args(argv[1:])
     try:
         args.labels = parse_labels(args.labels)
@@ -705,10 +710,10 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"error": f"경로를 찾을 수 없습니다: {', '.join(missing)}"}, ensure_ascii=False))
         return 1
 
-    if args.mode == "material":
-        result = material_analyze(folders, args)
+    if args.mode in ("material", "lecture"):
+        result = material_analyze(folders, args, args.mode)
         if not result["files_scanned"]:
-            result["error"] = "자료 파일을 찾지 못했습니다"
+            result["error"] = "강의안 파일을 찾지 못했습니다" if args.mode == "lecture" else "자료 파일을 찾지 못했습니다"
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 1
         print(json.dumps(result, ensure_ascii=False, indent=2))

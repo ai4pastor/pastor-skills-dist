@@ -2,7 +2,8 @@
 """쓰기 전 자동 검토 — 조각 품질과 조각마다의 WORD 완비를 스크립트로 본다(토큰 0).
 
 build_notes.py 가 `--review` 로 부르고, `--write` 때도 다시 부른다.
-    error   반드시 고칠 것 — 빠진 분류 축, 💡 표지 짝 어긋남, 틀에 맞지 않는 제목 …
+    error   반드시 고칠 것 — 빠진 분류 축, 💡 표지 짝 어긋남(설교 「본 설교 적용:」 · 자료 「본 자료 적용:」 ·
+            강의 「본 강의 적용:」), 틀에 맞지 않는 제목(💡 · 강의의 🛠️ 「도구·실습 이름 - 핵심」) …
             오류가 남아 있으면 쓰기를 막는다(목사님이 보고 그대로 진행하라고 하시면 --accept-review).
     warn    판단할 것 — 근거가 약해 보이는 분류값, 일반어 태그, 조각 수가 원고 길이와 맞지 않음 …
 
@@ -18,11 +19,21 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from note_utils import check_title_style, compare_key  # noqa: E402
+from note_utils import (  # noqa: E402
+    PRACTICE_MARK,
+    check_title_style,
+    compare_key,
+    is_practice_title,
+    practice_title_ok,
+    title_kind,
+)
 
 GENERIC_TAGS = {"노트", "정리", "설교", "말씀", "자료", "메모", "내용", "강의", "기타", "요약", "본문", "생각",
                 "note", "memo"}
-APPLY_PREFIX = {"sermon": "본 설교 적용:", "material": "본 자료 적용:"}
+# 💡 조각 끝 글머리 짝 — 갈래마다 다르다. 🛠️ 실습·도구(강의 갈래)는 짝이 없다.
+APPLY_PREFIX = {"sermon": "본 설교 적용:", "material": "본 자료 적용:", "lecture": "본 강의 적용:"}
+ALL_APPLY_PREFIXES = tuple(APPLY_PREFIX.values())
+MODE_NOUN = {"sermon": "설교", "material": "자료", "lecture": "강의"}
 # 완결 서술문 끝맺음 — 조각 글머리는 개조식(~임·~함·~없음)이어야 한다.
 SENTENCE_END = re.compile(r"(?:습니다|입니다|이다|한다|된다|있다|없다|였다|했다|하다)\.?$")
 TITLE_BAD_CHARS = set(':?/\\*<>|"#^[]')
@@ -84,32 +95,47 @@ def review_fragment(frag: dict[str, Any], mode: str, config: dict[str, Any], mai
         found.append(issue("error", where, "title-chars", "파일 이름에 쓸 수 없는 글자가 있습니다",
                            "콜론·물음표·대괄호 등을 빼고 제목을 다시 씁니다"))
     is_illustration = title.startswith("💡") or kind == "illustration"
+    # 🛠️ 실습·도구 — 강의 갈래에만 있는 종류(설교·자료 갈래에서는 지금까지처럼 주장 조각으로 본다).
+    is_practice = (mode == "lecture" and not title.startswith("💡")
+                   and (is_practice_title(title) or kind == "practice"))
+    if is_practice:
+        is_illustration = False
     if title.startswith("💡") and not title.startswith("💡 "):
         found.append(issue("error", where, "illustration-space", "💡 뒤에 띄어쓰기가 없습니다", "「💡 이름 - 핵심」 꼴로"))
     if is_illustration and not re.match(r"^💡 .+ - .+$", title):
         found.append(issue("error", where, "illustration-title", "예화·사례 조각 제목이 「💡 이름 - 핵심」 꼴이 아닙니다",
                            "예: 💡 지도 없는 등산객 - 방향 감각만으로는 정상에 못 간다"))
-    for message in check_title_style(title, "illustration" if is_illustration else kind):
-        if is_illustration and "권장 길이" not in message:
-            continue  # 💡 꼴은 위에서 오류로 이미 본다
+    if is_practice and not practice_title_ok(title):
+        found.append(issue("error", where, "practice-title",
+                           f"실습·도구 조각 제목이 「{PRACTICE_MARK} 도구·실습 이름 - 핵심」 꼴이 아닙니다",
+                           f"예: {PRACTICE_MARK} Readwise - 하이라이트를 한곳에 모은다 (표지 뒤 띄어쓰기와 「 - 」)"))
+    style = title_kind(title, kind, mode)
+    if is_illustration:
+        style = "illustration"
+    for message in check_title_style(title, style):
+        if (is_illustration or is_practice) and "권장 길이" not in message:
+            continue  # 💡·🛠️ 꼴은 위에서 오류로 이미 본다
         found.append(issue("warn", where, "title-style", message))
 
-    # ── 💡 표지 짝 ──
+    # ── 💡 표지 짝 ──  (🛠️ 실습·도구는 짝이 없다 — 「본 … 적용:」 줄을 쓰지 않는다)
     last = bullets[-1].strip() if bullets else ""
-    apply_lines = [b for b in bullets if b.strip().startswith(("본 설교 적용:", "본 자료 적용:"))]
+    apply_lines = [b for b in bullets if b.strip().startswith(ALL_APPLY_PREFIXES)]
     if is_illustration and not last.startswith(apply_prefix):
         found.append(issue("error", where, "illustration-apply",
                            f"💡 조각의 마지막 글머리가 「{apply_prefix} …」가 아닙니다",
-                           f"이야기가 이 {'설교' if mode == 'sermon' else '자료'}의 어디에 쓰였는지 한 줄로 끝맺습니다"))
+                           f"이야기가 이 {MODE_NOUN.get(mode, '설교')}의 어디에 쓰였는지 한 줄로 끝맺습니다"))
     if not is_illustration and apply_lines:
         found.append(issue("error", where, "proposition-apply",
                            f"💡가 아닌 조각에 「{apply_prefix}」 줄이 있습니다",
                            "예화라면 제목을 💡로, 아니면 적용을 「→ …」 글머리로 바꿉니다"))
 
     # ── 글머리 ──
-    if len(bullets) < 2:
+    # 인용(quote) 조각은 원문 한 줄 + 출처라 글머리 하나로도 온전하다(조각 규칙 문서의 정의 — 1.9.0 시연에서 쓰기가 막혔다).
+    min_bullets = 1 if kind == "quote" else 2
+    if len(bullets) < min_bullets:
         found.append(issue("error", where, "bullets-few", f"글머리가 {len(bullets)}개뿐입니다",
-                           "본문 근거를 2~5개 글머리로 압축합니다"))
+                           "원문 인용 한 줄을 글머리로 적습니다" if kind == "quote"
+                           else "본문 근거를 2~5개 글머리로 압축합니다"))
     elif len(bullets) > 7:
         found.append(issue("warn", where, "bullets-many", f"글머리가 {len(bullets)}개입니다 — 조각을 나눌지 봅니다"))
     sentences = [b for b in bullets if SENTENCE_END.search(b.strip().rstrip("*")) and not b.strip().startswith("[[")]
@@ -205,11 +231,12 @@ def review_item(item: dict[str, Any], mode: str, config: dict[str, Any]) -> dict
                 found.append(issue("warn", name, "main-d-few", f"메인 노트 D 가 {d_count}개 — 설교는 보통 3~6개"))
             if d_count > 6:
                 found.append(issue("warn", name, "main-d-many", f"메인 노트 D 가 {d_count}개 — 6개 이하로"))
-            if mode == "material" and 0 < d_count < 3:
-                # 분류 규칙: 자료 노트 D 는 관련 주제가 있으면 3~6개, 없으면 빈 배열(12-07 수강생 시험 — 2개가 그냥 지나갔다).
+            if mode in ("material", "lecture") and 0 < d_count < 3:
+                # 분류 규칙: 자료·강의 노트 D 는 관련 주제가 있으면 3~6개, 없으면 빈 배열(12-07 수강생 시험 — 2개가 그냥 지나갔다).
+                noun = MODE_NOUN[mode]
                 found.append(issue("warn", name, "main-d-between",
-                                   f"자료 노트 D 가 {d_count}개 — 관련 주제가 있으면 3~6개, 없으면 0개",
-                                   "자료 전체 흐름에 맞는 값을 분류표에서 더 고르거나, 관련 주제가 아니면 비웁니다"))
+                                   f"{noun} 노트 D 가 {d_count}개 — 관련 주제가 있으면 3~6개, 없으면 0개",
+                                   f"{noun} 전체 흐름에 맞는 값을 분류표에서 더 고르거나, 관련 주제가 아니면 비웁니다"))
             tags = main_word.get("tags") or []
             if not 3 <= len(tags) <= 8:
                 found.append(issue("warn", name, "main-tags", f"메인 노트 태그 {len(tags)}개 — 3~8개"))

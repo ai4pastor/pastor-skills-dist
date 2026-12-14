@@ -41,6 +41,10 @@ REQUIRED_TOP_LEVEL = {"vault", "input", "output", "naming", "classification", "b
 DATE_FALLBACKS = {"", "file", "text"}
 # 자료 노트 제목 — filename 파일 이름 / text 문서 첫 줄(제목줄)
 TITLE_SOURCES = {"filename", "text"}
+# 자료 정리가 기본으로 읽는 형식. 강의 정리는 여기에 키노트(key)를 더한다.
+MATERIAL_FILE_TYPES = ["hwp", "hwpx", "docx", "pdf", "md", "txt", "pptx", "xlsx", "csv",
+                       "odt", "epub", "html", "htm", "rtf", "doc", "pages"]
+LECTURE_FILE_TYPES = MATERIAL_FILE_TYPES + ["key"]
 
 
 def home() -> Path:
@@ -82,8 +86,7 @@ def default_config() -> dict[str, Any]:
         # 볼트·분류는 위 설정을 함께 쓰고, 넣을 폴더와 형식만 따로 둔다. 폴더는 온보딩에서만 채운다.
         "materials": {
             "sources": [],
-            "file_types": ["hwp", "hwpx", "docx", "pdf", "md", "txt", "pptx", "xlsx", "csv",
-                           "odt", "epub", "html", "htm", "rtf", "doc", "pages"],
+            "file_types": list(MATERIAL_FILE_TYPES),
             "main_folder": "",
             "fragment_folder": "",
             "main_note_pattern": "{title}.md",
@@ -95,6 +98,26 @@ def default_config() -> dict[str, Any]:
             "fragment_world": "",
             # 자료의 Route — 비우면 허용 목록에서 「입력」 성격 값을 권한다(새로 들여온 자료).
             "route": "",
+        },
+        # 강의 정리(a4p-lecture-import) — 내가 한 강의안(키노트·파워포인트·한글·워드·PDF·녹취록 …).
+        # 볼트·분류는 위 설정을 함께 쓰고, 넣을 폴더·형식·이름 틀·기본 분류만 따로 둔다. 값은 온보딩에서만 채운다.
+        "lectures": {
+            "sources": [],
+            "file_types": list(LECTURE_FILE_TYPES),
+            "main_folder": "",
+            "fragment_folder": "",
+            "main_note_pattern": "{title}.md",
+            # 강의 노트 제목·날짜 — 자료 정리와 같은 뜻(filename/text · ""/file/text).
+            "title_source": "filename",
+            "date_fallback": "",
+            # 강의 조각의 World — 비우면 조각 내용에 맞는 값을 허용 목록에서 고른다.
+            "fragment_world": "",
+            # 강의 노트의 기본 Route — 편마다 분석이 고른 값(word.route)이 먼저다(이미 한 강의 = 완료 · 준비 중 = 작업).
+            "route": "",
+            # 강의 노트의 Outcome — 정해 두면 이 값으로 고정, 비우면 분석이 고른 값.
+            "outcome": "",
+            # 새 강의안 초안을 둘 폴더(새 강의안 짜기).
+            "draft_folder": "",
         },
         # 설교 구분(주일대예배·수요기도회·새벽기도회 …). 값은 온보딩에서만 채운다 —
         # 목회 현장마다 예배 이름이 달라 기본값을 심으면 남의 볼트에서 곧바로 어긋난다.
@@ -277,23 +300,38 @@ def validate_sermon_kinds(kinds: Any) -> None:
             raise ValueError(f"sermon_kinds.label_by_kind['{kind}'] must be a short text without _ / \\ : — {label!r}")
 
 
+def _validate_import_block(block: Any, name: str, folders: tuple[str, ...], texts: tuple[str, ...] = ()) -> None:
+    """자료·강의 정리 묶음의 공통 검사 — 목록 칸 · 볼트 안 폴더 · 제목·날짜 방식 · 글자 칸."""
+    if block is None:
+        return
+    if not isinstance(block, dict):
+        raise ValueError(f"{name} must be an object")
+    for key in ("sources", "file_types"):
+        if not isinstance(block.get(key, []), list):
+            raise ValueError(f"{name}.{key} must be a list")
+    for key in folders:
+        folder = str(block.get(key) or "")
+        if folder and escapes_vault(folder):
+            raise ValueError(f"{name}.{key} must be a vault-relative folder: {folder}")
+    if block.get("title_source", "filename") not in TITLE_SOURCES:
+        raise ValueError(f"{name}.title_source must be one of {sorted(TITLE_SOURCES)}")
+    if block.get("date_fallback", "") not in DATE_FALLBACKS:
+        raise ValueError(f"{name}.date_fallback must be one of {sorted(DATE_FALLBACKS)}")
+    for key in texts:
+        value = block.get(key)
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"{name}.{key} must be a string")
+
+
 def validate_materials(materials: Any) -> None:
     """자료 정리 묶음 — 없으면 통과(옛 설정은 merge_defaults 가 채운다)."""
-    if materials is None:
-        return
-    if not isinstance(materials, dict):
-        raise ValueError("materials must be an object")
-    for key in ("sources", "file_types"):
-        if not isinstance(materials.get(key, []), list):
-            raise ValueError(f"materials.{key} must be a list")
-    for key in ("main_folder", "fragment_folder"):
-        folder = str(materials.get(key) or "")
-        if folder and escapes_vault(folder):
-            raise ValueError(f"materials.{key} must be a vault-relative folder: {folder}")
-    if materials.get("title_source", "filename") not in TITLE_SOURCES:
-        raise ValueError(f"materials.title_source must be one of {sorted(TITLE_SOURCES)}")
-    if materials.get("date_fallback", "") not in DATE_FALLBACKS:
-        raise ValueError(f"materials.date_fallback must be one of {sorted(DATE_FALLBACKS)}")
+    _validate_import_block(materials, "materials", ("main_folder", "fragment_folder"))
+
+
+def validate_lectures(lectures: Any) -> None:
+    """강의 정리 묶음 — 없으면 통과(옛 설정은 merge_defaults 가 채운다). 자료 정리와 같은 검사 + 초안 폴더."""
+    _validate_import_block(lectures, "lectures", ("main_folder", "fragment_folder", "draft_folder"),
+                           ("main_note_pattern", "fragment_world", "route", "outcome"))
 
 
 def validate_config(config: dict[str, Any]) -> None:
@@ -338,6 +376,7 @@ def validate_config(config: dict[str, Any]) -> None:
     if not isinstance(config["classification"].get("source_note", ""), str):
         raise ValueError("classification.source_note must be a string")
     validate_materials(config.get("materials"))
+    validate_lectures(config.get("lectures"))
     if config["classification"].get("use_word"):
         for key in ("world_values", "outcome_values", "route_values", "doctrine_values"):
             if not isinstance(config["classification"].get(key), list):

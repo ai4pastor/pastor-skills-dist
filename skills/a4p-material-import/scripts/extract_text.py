@@ -9,6 +9,8 @@
                       글자가 거의 없으면(스캔본) 글자 인식(OCR, 선택 설치)
 - .pptx .xlsx .csv .odt .epub .html .htm .rtf .doc   내장 리더 (doc_readers.py)
 - .pages              내장 리더 (iwork_reader.py — Pages 5 이후 · Pages '09 · 옛 미리보기 PDF). 꾸러미 폴더도 문서 하나
+- .key                내장 리더 (iwork_reader.py — 키노트 6 이후 · 키노트 '09). 슬라이드 차례 · 발표자 노트 · 건너뛴 슬라이드
+                      표시까지 파워포인트와 같은 모양. 꾸러미 폴더(안에 Index.zip·index.apxl 이 있는 것)도 문서 하나
 - 사진(.png .jpg .jpeg .tif .tiff .bmp .webp)        글자 인식(OCR, 선택 설치)
 
 목회 현장의 원고는 워드만이 아니다. 한글과 PDF가 그만큼 많고, 클라우드에서 받은 자료는
@@ -42,9 +44,13 @@ HWP_SUFFIXES = {".hwp", ".hwpx"}
 READER_SUFFIXES = {".docx", ".pptx", ".xlsx", ".csv", ".odt", ".epub", ".html", ".htm", ".rtf", ".doc"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 PAGES_SUFFIXES = {".pages"}
-SUPPORTED = TEXT_SUFFIXES | HWP_SUFFIXES | READER_SUFFIXES | IMAGE_SUFFIXES | PAGES_SUFFIXES | {".pdf"}
+KEYNOTE_SUFFIXES = {".key"}
+SUPPORTED = (TEXT_SUFFIXES | HWP_SUFFIXES | READER_SUFFIXES | IMAGE_SUFFIXES | PAGES_SUFFIXES | KEYNOTE_SUFFIXES
+             | {".pdf"})
 # 폴더처럼 보이지만 문서 하나인 맥 꾸러미 — 원고를 훑을 때 안으로 들어가지 않는다(안의 미리보기 그림을
-# 「사진 원고」로 집지 않게). 이 가운데 .pages 꾸러미만 문서 하나로 읽는다.
+# 「사진 원고」로 집지 않게). 이 가운데 .pages·.key 꾸러미만 문서 하나로 읽는다.
+# .key 폴더는 키노트의 글 부분이 있어야 문서다 — 이름만 .key 인 다른 폴더(그림만 든 폴더 등)는 원고로 세지 않는다.
+KEYNOTE_PACKAGE_PARTS = ("Index.zip", "Index", "index.apxl", "index.apxl.gz")
 PACKAGE_SUFFIXES = {".pages", ".key", ".numbers", ".rtfd", ".app", ".bundle", ".framework", ".plugin",
                     ".photoslibrary", ".photolibrary", ".musiclibrary", ".tvlibrary", ".imovielibrary",
                     ".fcpbundle", ".logicx", ".band", ".playground", ".xcodeproj", ".xcworkspace", ".scriv",
@@ -64,17 +70,22 @@ VENDOR = SCRIPTS / "vendor"
 
 
 def is_document_package(path: Path) -> bool:
-    """폴더로 저장된 Pages 문서(꾸러미)인가 — 파일 하나처럼 다룬다."""
-    return path.suffix.lower() in PAGES_SUFFIXES and path.is_dir()
+    """폴더로 저장된 Pages·키노트 문서(꾸러미)인가 — 파일 하나처럼 다룬다."""
+    suffix = path.suffix.lower()
+    if suffix in PAGES_SUFFIXES:
+        return path.is_dir()
+    if suffix in KEYNOTE_SUFFIXES:
+        return path.is_dir() and any((path / part).exists() for part in KEYNOTE_PACKAGE_PARTS)
+    return False
 
 
 def is_source(path: Path) -> bool:
-    """읽을 원고 자리인가 — 보통 파일이거나 Pages 꾸러미 폴더."""
+    """읽을 원고 자리인가 — 보통 파일이거나 Pages·키노트 꾸러미 폴더."""
     return path.is_file() or is_document_package(path)
 
 
 def iter_sources(root: Path):
-    """root 아래의 파일과 Pages 꾸러미 폴더 — 꾸러미(.pages·.key·.rtfd …) 안으로는 들어가지 않는다.
+    """root 아래의 파일과 Pages·키노트 꾸러미 폴더 — 꾸러미(.pages·.key·.rtfd …) 안으로는 들어가지 않는다.
 
     `Path.rglob("*")` 대신 쓴다. 꾸러미 폴더 안의 preview.jpg 가 사진 원고로, Index.zip 이 다른 문서로
     잡히는 일을 막는다. 순서는 정하지 않는다(부르는 쪽이 정렬).
@@ -85,9 +96,10 @@ def iter_sources(root: Path):
         keep = []
         for name in dirs:
             suffix = Path(name).suffix.lower()
-            if suffix in PAGES_SUFFIXES:
-                yield base / name
-            elif suffix not in PACKAGE_SUFFIXES:
+            if suffix in PACKAGE_SUFFIXES:
+                if is_document_package(base / name):
+                    yield base / name
+            else:
                 keep.append(name)
         dirs[:] = keep
         for name in files:
@@ -385,6 +397,31 @@ PAGES_GUIDE = ("Pages에서 열어 '파일 → 다음으로 내보내기 → Wor
                "'… → PDF…'로 저장하시면 글자 인식으로 읽을 수 있습니다.")
 
 
+# ── 키노트 ─────────────────────────────────────────────────────────────────────
+
+def extract_keynote(path: Path) -> tuple[str, str, list[str]]:
+    """키노트 → (글자, 방법, 경고). 글이 없고 옛 미리보기 PDF 가 있으면 그것을 PDF 경로로 읽는다."""
+    from iwork_reader import preview_pdf, read_keynote
+
+    text, method, warnings = read_keynote(path)
+    if text.strip():
+        return text, method, warnings
+    data = preview_pdf(path)
+    if not data:
+        return text, method, warnings
+    copy = cache_dir() / "keynote-preview" / f"{hashlib.sha256(data).hexdigest()}.pdf"
+    if not copy.is_file():
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes(data)
+    pdf_text, pdf_method, _pages, pdf_warnings = extract_pdf(copy)
+    return pdf_text, f"keynote-preview-pdf:{pdf_method}", warnings + pdf_warnings + [
+        "keynote_preview: 키노트 문서 안의 미리보기 PDF로 읽었습니다 — 슬라이드 나눔·줄 나눔이 원본과 다를 수 있습니다."]
+
+
+KEYNOTE_GUIDE = ("키노트에서 열어 '파일 → 다음으로 내보내기 → PowerPoint…'로 저장해 가져오세요. 슬라이드 글이 그림 속에 "
+                 "있으면 '… → PDF…'로 저장하시면 글자 인식으로 읽을 수 있습니다.")
+
+
 # ── 그 밖의 형식 ──────────────────────────────────────────────────────────────
 
 def extract_docx(path: Path) -> tuple[str, str]:
@@ -414,7 +451,8 @@ def extract(path: Path) -> dict[str, object]:
     suffix = path.suffix.lower()
     if suffix not in SUPPORTED:
         raise ValueError(f"unsupported file type: {suffix}")
-    if path.stat().st_size > MAX_FILE_BYTES:
+    # 키노트는 그림·영상 때문에 커도 글 부분(Index)은 작다 — 크기 상한은 iwork_reader 가 부분마다 지킨다.
+    if suffix not in KEYNOTE_SUFFIXES and path.stat().st_size > MAX_FILE_BYTES:
         raise RuntimeError(f"파일이 너무 큽니다({path.stat().st_size // (1024 * 1024)}MB). "
                            "장별로 나눈 파일로 가져와 주세요.")
     warnings: list[str] = []
@@ -434,6 +472,9 @@ def extract(path: Path) -> dict[str, object]:
     elif suffix in PAGES_SUFFIXES:
         text, method, notes = extract_pages(path)
         warnings.extend(notes)
+    elif suffix in KEYNOTE_SUFFIXES:
+        text, method, notes = extract_keynote(path)
+        warnings.extend(notes)
     elif suffix in IMAGE_SUFFIXES:
         import ocr_engine
         text, method = ocr_engine.ocr_image_file(path)
@@ -448,7 +489,7 @@ def extract(path: Path) -> dict[str, object]:
         if suffix in IMAGE_SUFFIXES:
             raise RuntimeError("사진에서 글자를 찾지 못했습니다. 글자가 선명하게 찍힌 사진인지 확인해 주세요.")
         hint = {".doc": "워드에서 열어 '다른 이름으로 저장 → Word 문서(*.docx)'로 저장해 주세요.",
-                ".hwp": HWP_GUIDE, ".hwpx": HWP_GUIDE, ".pages": PAGES_GUIDE}.get(
+                ".hwp": HWP_GUIDE, ".hwpx": HWP_GUIDE, ".pages": PAGES_GUIDE, ".key": KEYNOTE_GUIDE}.get(
             suffix, "그 파일을 만든 프로그램에서 열어 .docx 나 .txt 로 저장해 주세요.")
         raise RuntimeError(f"이 파일에서 글자를 하나도 읽지 못했습니다. {hint}")
     checked = quality(text)

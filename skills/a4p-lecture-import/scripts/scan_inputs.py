@@ -19,8 +19,10 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from config_loader import load_config  # noqa: E402
-from ensure_tools import FORMATS, IMAGE_KEYS, check as check_tools  # noqa: E402
-from extract_text import SUPPORTED, is_document_package, is_source, iter_sources  # noqa: E402
+from ensure_tools import (FORMATS, IMAGE_KEYS, activate_pylibs, check as check_tools, install_hint,  # noqa: E402
+                          module_available)
+from extract_text import (MAX_FILE_BYTES, SCANNED_CHARS_PER_PAGE, SUPPORTED, is_document_package,  # noqa: E402
+                          is_source, iter_sources)
 from note_utils import compare_key, sidecar_reason  # noqa: E402
 
 try:
@@ -90,6 +92,91 @@ def exclude_hit(path: Path, config: dict | None, section: str) -> str:
         if compare_key(word).lower() in stem:
             return word
     return ""
+
+
+# 스캔 PDF 미리 세기 — PDF 가 아주 많으면 앞의 것만 본다(시간).
+SCANNED_CHECK_LIMIT = 400
+
+
+def pdf_looks_scanned(path: Path) -> bool | None:
+    """PDF 의 앞·가운데·끝 쪽에 글자가 거의 없으면 스캔본(True). PDF 도구가 없거나 못 열면 None.
+
+    전체를 읽는 extract_text 의 판정(쪽당 글자 수)과 같은 기준을 표본 쪽에만 쓴다 — 표지만 그림인 PDF 를
+    스캔본으로 잘못 보지 않게 앞쪽만 보지 않는다. 글자 인식 설치는 정리를 시작하기 전에 한 번만 묻기 위해서다.
+    """
+    try:
+        import pypdfium2 as pdfium  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+    try:
+        # 경로 대신 바이트로 연다 — 한글 사용자 이름이 든 경로를 네이티브 라이브러리가 못 읽는 일을 피한다
+        pdf = pdfium.PdfDocument(path.read_bytes())
+    except Exception:  # noqa: BLE001 - 깨진·암호 PDF 는 추출 단계가 이유를 알린다
+        return None
+    try:
+        total = len(pdf)
+        if not total:
+            return None
+        sample = sorted({0, total // 2, total - 1})
+        chars = 0
+        for index in sample:
+            page = pdf[index]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    chars += len((textpage.get_text_bounded() or "").strip())
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+        return chars / len(sample) < SCANNED_CHARS_PER_PAGE
+    finally:
+        pdf.close()
+
+
+def check_scanned(files: list[dict[str, object]]) -> dict[str, object]:
+    """PDF 가운데 스캔본을 미리 세어 `scanned: true` 를 붙이고, 글자 인식이 없으면 한 번만 물을 문구를 만든다.
+
+    스캔본을 정리 도중에야 알면 모델이 PDF 를 그림으로 직접 열어 읽으려 하기 쉽다(쪽마다 그림 토큰).
+    클라우드에만 있는 파일은 열면 내려받기가 시작되므로 보지 않는다.
+    """
+    rows = [r for r in files if r.get("suffix") == ".pdf" and not r.get("online_only")
+            and 0 < int(r.get("size") or 0) <= MAX_FILE_BYTES]  # type: ignore[call-overload]
+    if not rows:
+        return {}
+    activate_pylibs()
+    if not module_available("pypdfium2"):
+        return {"scanned_check": "pdf_tool_missing",
+                "note_scanned_check": "PDF 도구를 설치한 뒤 같은 명령을 한 번 더 돌리면 스캔 PDF(글자가 그림으로만 든 PDF)가 "
+                                      "몇 개인지 미리 알려 드립니다."}
+    found: list[str] = []
+    for row in rows[:SCANNED_CHECK_LIMIT]:
+        if pdf_looks_scanned(Path(str(row["path"]))):
+            row["scanned"] = True
+            found.append(str(row["name"]))
+    out: dict[str, object] = {"scanned_pdfs": len(found)}
+    if len(rows) > SCANNED_CHECK_LIMIT:
+        out["scanned_unchecked"] = len(rows) - SCANNED_CHECK_LIMIT
+    if not found:
+        return out
+    out["scanned_examples"] = found[:5]
+
+    import ocr_engine
+    if ocr_engine.available():
+        out["note_scanned"] = (f"스캔 PDF {len(found)}개는 글자 인식으로 읽습니다 — 쪽이 많으면 오래 걸리고, "
+                               f"{ocr_engine.MAX_OCR_PAGES}쪽이 넘는 문서는 앞 {ocr_engine.MAX_OCR_PAGES}쪽만 읽습니다.")
+    elif not ocr_engine.engine_name():
+        out["note_scanned"] = (f"이 운영체제에서는 글자 인식을 할 수 없어 스캔 PDF {len(found)}개는 건너뜁니다 — "
+                               "원고 파일(.hwp/.docx/.txt)이 있으면 그것을 가져와 주세요.")
+    else:
+        size = FORMATS["ocr"].get("size", "")
+        windows = (" 윈도우에는 「한국어 광학 문자 인식」 기능도 있어야 합니다(설정 → 시간 및 언어 → 언어 및 지역 → "
+                   "한국어 → 언어 옵션)." if ocr_engine.WINDOWS else "")
+        out["ask_ocr"] = (f"글자가 그림으로만 들어 있는 스캔 PDF가 {len(found)}개 있습니다. 글자 인식 도구({size})를 "
+                          f"스킬 전용 폴더에 설치하면 컴퓨터 안에서 읽습니다(원고를 밖으로 보내지 않습니다).{windows} "
+                          "설치할까요, 이 파일들은 건너뛸까요?")
+        out["ocr_install_cmd"] = install_hint(["ocr"])
+    return out
 
 
 def scan(path: Path, config: dict | None = None, section: str = "input") -> dict[str, object]:
@@ -189,6 +276,8 @@ def scan(path: Path, config: dict | None = None, section: str = "input") -> dict
         if tools.get("manual_only"):
             result["manual_only"] = tools["manual_only"]
         result["tools"] = info
+
+    result.update(check_scanned(files))
 
     if not files:
         result["note"] = "읽을 수 있는 파일을 찾지 못했습니다. 건너뛴 목록(skipped)의 이유를 확인해 주세요."

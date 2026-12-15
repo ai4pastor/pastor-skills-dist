@@ -15,6 +15,9 @@
 
 목회 현장의 원고는 워드만이 아니다. 한글과 PDF가 그만큼 많고, 클라우드에서 받은 자료는
 형식이 섞여 있다. 변환은 전부 이 스크립트가 한다 — 모델이 파일을 해석하느라 토큰을 쓰지 않는다.
+
+출력 줄이기(토큰 절약): `--brief` 길이·앞부분만 · `--auto` 2만 자 이하면 본문 전체, 넘으면 앞부분·장 목록만
+(긴 원고를 다 읽기 전에 여쭙게) · `--outline` 장 목록 · `--part N` 한 장의 본문.
 """
 from __future__ import annotations
 
@@ -357,10 +360,15 @@ def extract_pdf(path: Path) -> tuple[str, str, int, list[str]]:
         # 스캔본 — 글자 인식을 쓸 수 있으면 바로 읽는다
         import ocr_engine
         if ocr_engine.available():
-            ocr_text, ocr_method, ocr_warnings = ocr_engine.ocr_pdf(data, pages)
-            if len(ocr_text.strip()) > len(text.strip()):
-                return ocr_text, ocr_method, pages, ocr_warnings + [
-                    "ocr_used: 스캔 문서라 글자 인식으로 읽었습니다 — 고유명사·숫자를 한 번 확인해 주세요."]
+            try:
+                ocr_text, ocr_method, ocr_warnings = ocr_engine.ocr_pdf(data, pages)
+            except Exception as exc:  # noqa: BLE001 - 윈도우에 한국어 글자 인식 기능이 없을 때 등
+                # 추출 전체를 오류로 멈추지 않는다 — 스캔본 경고와 함께 이유를 알리고 그 파일만 건너뛰게 한다.
+                warnings.append(f"ocr_failed: 글자 인식이 실패했습니다 — {exc}")
+            else:
+                if len(ocr_text.strip()) > len(text.strip()):
+                    return ocr_text, ocr_method, pages, ocr_warnings + [
+                        "ocr_used: 스캔 문서라 글자 인식으로 읽었습니다 — 고유명사·숫자를 한 번 확인해 주세요."]
         warnings.append(f"scanned_pdf: 글자가 거의 없습니다({pages}쪽에 {len(text.strip())}자). 스캔 이미지 "
                         f"PDF로 보입니다. {ocr_engine.unavailable_reason() if not ocr_engine.available() else ''}"
                         .strip())
@@ -606,8 +614,11 @@ def extract_cached(path: Path, refresh: bool = False) -> dict[str, object]:
             cached["cache"] = "hit"
             return cached
     result = extract(path)
-    entry.parent.mkdir(parents=True, exist_ok=True)
-    entry.write_text(json.dumps({**result, "_tools": tools}, ensure_ascii=False), encoding="utf-8")
+    # 글자 인식이 실패한 결과는 캐시하지 않는다 — 도구는 깔려 있어 `_tools` 로는 달라진 것이 안 보이므로,
+    # 윈도우 「한국어 광학 문자 인식」 기능을 깐 뒤 다시 돌리면 곧바로 다시 읽어야 한다.
+    if not any(str(w).startswith("ocr_failed") for w in result.get("warnings") or []):  # type: ignore[union-attr]
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.write_text(json.dumps({**result, "_tools": tools}, ensure_ascii=False), encoding="utf-8")
     result["cache"] = "miss"
     return result
 
@@ -654,6 +665,19 @@ def split_parts(text: str) -> list[tuple[str, str]]:
     return merged or [("전체", text)]
 
 
+def auto_brief(result: dict[str, object], head_chars: int = 600) -> dict[str, object]:
+    """--auto 의 긴 원고 쪽: 본문 대신 길이·앞부분·장 목록만.
+
+    긴 원고(책·강의안·설교집 PDF 등)를 목사님께 여쭙기 전에 대화에 통째로 붓지 않게 한다 — 한 번 들어간 본문은
+    대화에 남아 도구를 부를 때마다 다시 읽힌다. 장 목록이 함께 있어 「골라서 분석」으로 바로 갈 수 있다(`--part N`).
+    """
+    out = brief(result, head_chars)
+    parts = split_parts(str(result.get("text", "")))
+    out["outline"] = [{"part": i, "title": t[:60], "chars": len(b)} for i, (t, b) in enumerate(parts, 1)]
+    out["text_withheld"] = True
+    return out
+
+
 def main(argv: list[str]) -> int:
     args = list(argv[1:])
     part = 0
@@ -667,8 +691,9 @@ def main(argv: list[str]) -> int:
         del args[at:at + 2]
     flags = {a for a in args if a.startswith("--")}
     positional = [a for a in args if not a.startswith("--")]
-    if len(positional) != 1 or not flags <= {"--no-cache", "--refresh", "--brief", "--outline"}:
-        print("usage: extract_text.py <file> [--no-cache] [--refresh] [--brief] [--outline] [--part N]", file=sys.stderr)
+    if len(positional) != 1 or not flags <= {"--no-cache", "--refresh", "--brief", "--auto", "--outline"}:
+        print("usage: extract_text.py <file> [--no-cache] [--refresh] [--brief | --auto] [--outline] [--part N]",
+              file=sys.stderr)
         return 2
     path = Path(positional[0]).expanduser()
     if not path.exists() or not is_source(path):
@@ -693,6 +718,8 @@ def main(argv: list[str]) -> int:
                     {"part": i, "title": t[:60], "chars": len(b)} for i, (t, b) in enumerate(parts, 1)]}
         elif "--brief" in flags:
             result = brief(result, 600)
+        elif "--auto" in flags and result.get("long"):
+            result = auto_brief(result)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except Exception as exc:

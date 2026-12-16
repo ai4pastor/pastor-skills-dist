@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5일 묵상 · 내 설교로 미리 보기</title>
+<!--
+  pastor-devotion 미리보기 페이지 본보기.
+  build_devotion.py preview 가 임시 폴더에 여섯 형식(<code>.html, preview 모드)과 함께 이 파일을 「미리보기.html」로 쓴다.
+  preview-data 블록에는 설교 제목과 형식 목록(code·name·palettes·for)이 들어간다.
+  각 형식은 iframe 주소의 해시(#p=색&d=날)로 색과 날을 바꿔 보여 준다.
+-->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  :root{--bg:#E8E5DF;--panel:#F6F4F0;--card:#fff;--ink:#1E1C19;--muted:#625C54;--faint:#938D83;--line:#D6D0C5;--sel:#1E1C19;
+        --sans:'Pretendard Variable',-apple-system,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif}
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55;word-break:keep-all;overflow-wrap:break-word;-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit;cursor:pointer}
+  :focus-visible{outline:2px solid #2F6FEB;outline-offset:2px}
+  header{padding:22px 28px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header .k{font-size:12.5px;font-weight:700;letter-spacing:.04em;color:var(--faint)}
+  header h1{margin:4px 0 0;font-size:22px;letter-spacing:-.02em}
+  header p{margin:8px 0 0;color:var(--muted);font-size:14.5px;max-width:860px}
+  header p b{color:var(--ink)}
+  .bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px 28px}
+  .lab{font-size:12px;font-weight:700;color:var(--faint);letter-spacing:.04em}
+  .seg{display:inline-flex;background:#E0DBD2;border-radius:999px;padding:3px;gap:2px}
+  .seg button{border:0;background:transparent;padding:7px 14px;border-radius:999px;font-size:13px;font-weight:650;color:var(--muted)}
+  .seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:22px;padding:0 28px 40px}
+  @media (min-width:1100px){.grid{grid-template-columns:repeat(3,1fr);max-width:1500px}}
+  .cell{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px 16px 18px;display:flex;flex-direction:column;align-items:center;gap:12px}
+  .cell h2{margin:0;font-size:17px;letter-spacing:-.01em;align-self:flex-start}
+  .cell .for{align-self:flex-start;margin:-6px 0 0;font-size:13px;color:var(--muted)}
+  .sizer{position:relative}
+  .device{position:absolute;top:0;left:0;transform-origin:0 0;width:414px;height:868px;padding:12px;border-radius:56px;background:#141414;box-shadow:0 24px 50px -20px rgba(0,0,0,.45)}
+  .device iframe{display:block;border:0;width:390px;height:844px;border-radius:44px;background:#fff}
+  .device.pc{width:1280px;height:800px;padding:0;border-radius:12px;overflow:hidden}
+  .device.pc iframe{width:1280px;height:800px;border-radius:0}
+  .pals{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+  .pal{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 13px;font-size:13px;font-weight:600}
+  .pal[aria-pressed="true"]{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel)}
+  .say{font-size:12.5px;color:var(--muted);text-align:center}
+  .say b{color:var(--ink)}
+  .big{border:1px solid var(--line);background:transparent;border-radius:999px;padding:6px 14px;font-size:12.5px;color:var(--muted)}
+  .single{padding:0 28px 40px;display:flex;flex-direction:column;align-items:center;gap:14px}
+  .single .top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:center}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="k">5일 묵상 · 내 설교로 미리 보기</div>
+  <h1 id="ttl">미리 보기</h1>
+  <p>여섯 가지 형식을 목사님 설교로 만들어 보았습니다. 색 이름을 누르면 색이 바뀝니다. 마음에 드는 형식과 색을 채팅에 말씀해 주세요 —
+     예) <b>「암송 카드, 석류로 만들어 줘」</b>. 고르신 것만 설교 파일 옆에 저장됩니다(이 미리 보기는 임시 폴더에 있습니다).</p>
+</header>
+<div class="bar">
+  <span class="lab">보기</span>
+  <div class="seg" role="group" aria-label="보기 방식"><button id="mGrid" aria-pressed="true">한눈에</button><button id="mOne" aria-pressed="false">하나씩 크게</button></div>
+  <span class="lab">화면</span>
+  <div class="seg" role="group" aria-label="보여 줄 날" id="days">
+    <button data-d="0" aria-pressed="true">첫 화면</button><button data-d="2" aria-pressed="false">화요일</button><button data-d="5" aria-pressed="false">금요일</button>
+  </div>
+  <span class="lab" id="devLab" hidden>크기</span>
+  <div class="seg" role="group" aria-label="화면 크기" id="devs" hidden><button data-v="phone" aria-pressed="true">폰</button><button data-v="pc" aria-pressed="false">PC · 교회 TV</button></div>
+</div>
+<main class="grid" id="grid"></main>
+<main class="single" id="one" hidden></main>
+
+<script type="application/json" id="preview-data">{}</script>
+<script>
+(function(){
+  var M = {}; try { M = JSON.parse(document.getElementById('preview-data').textContent) || {}; } catch(e) {}
+  var D = M.designs || [];
+  if (M.title) { document.getElementById('ttl').textContent = '「' + M.title + '」' + (M.series ? ' · ' + M.series : ''); }
+  var S = { mode:'grid', day:'0', dev:'phone', cur:0, pal:{} };
+  D.forEach(function(d){ S.pal[d.code] = 1; });
+  function esc(t){ return String(t).replace(/[&<>"]/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]; }); }
+  function src(d){ return encodeURI(d.code + '.html') + '#p=' + S.pal[d.code] + '&d=' + S.day; }
+  function pals(d){ return d.palettes.map(function(p,i){ return '<button class="pal" data-p="'+(i+1)+'" aria-pressed="'+(S.pal[d.code]===i+1)+'">'+esc(p)+'</button>'; }).join(''); }
+  function say(d){ return '<div class="say">채팅에 이렇게 — <b>「'+esc(d.name)+', '+esc(d.palettes[S.pal[d.code]-1])+'로」</b></div>'; }
+  function fit(cell, W, H, maxK){
+    var k = Math.min((cell.clientWidth - 32) / W, maxK), dev = cell.querySelector('.device'), sz = cell.querySelector('.sizer');
+    dev.style.transform = 'scale(' + k + ')'; sz.style.width = (W*k) + 'px'; sz.style.height = (H*k) + 'px';
+  }
+  function bind(cell, d){
+    var fr = cell.querySelector('iframe');
+    cell.querySelectorAll('.pal').forEach(function(b){ b.onclick = function(){
+      S.pal[d.code] = +b.dataset.p;
+      cell.querySelectorAll('.pal').forEach(function(x){ x.setAttribute('aria-pressed', x === b); });
+      cell.querySelector('.say').outerHTML = say(d);
+      fr.src = src(d);
+    }; });
+  }
+  function grid(){
+    var g = document.getElementById('grid');
+    g.innerHTML = D.map(function(d){
+      return '<section class="cell" data-c="'+d.code+'"><h2>'+esc(d.name)+'</h2><p class="for">'+esc(d.for)+'</p>' +
+        '<div class="sizer"><div class="device"><iframe title="'+esc(d.name)+' 미리 보기" loading="lazy"></iframe></div></div>' +
+        '<div class="pals">'+pals(d)+'</div>'+say(d)+'<button class="big">크게 보기</button></section>';
+    }).join('');
+    g.querySelectorAll('.cell').forEach(function(cell, i){
+      var d = D[i]; cell.querySelector('iframe').src = src(d); bind(cell, d);
+      cell.querySelector('.big').onclick = function(){ S.cur = i; setMode('one'); };
+      fit(cell, 414, 868, .7);
+    });
+  }
+  function one(){
+    var d = D[S.cur], o = document.getElementById('one'), pc = S.dev === 'pc';
+    o.innerHTML = '<div class="top"><div class="seg" role="group" aria-label="형식">' +
+      D.map(function(x,i){ return '<button data-i="'+i+'" aria-pressed="'+(i===S.cur)+'">'+esc(x.name)+'</button>'; }).join('') +
+      '</div></div><section class="cell" style="width:min(100%,'+(pc?1360:520)+'px)"><h2>'+esc(d.name)+'</h2><p class="for">'+esc(d.for)+'</p>' +
+      '<div class="sizer"><div class="device'+(pc?' pc':'')+'"><iframe title="'+esc(d.name)+' 미리 보기"></iframe></div></div>' +
+      '<div class="pals">'+pals(d)+'</div>'+say(d)+'</section>';
+    o.querySelectorAll('.top button').forEach(function(b){ b.onclick = function(){ S.cur = +b.dataset.i; one(); }; });
+    var cell = o.querySelector('.cell'); cell.querySelector('iframe').src = src(d); bind(cell, d);
+    var maxH = (window.innerHeight - 260);
+    fit(cell, pc?1280:414, pc?800:868, Math.min(1, maxH / (pc?800:868)));
+  }
+  function setMode(m){
+    S.mode = m;
+    document.getElementById('grid').hidden = m !== 'grid'; document.getElementById('one').hidden = m !== 'one';
+    document.getElementById('devs').hidden = m !== 'one'; document.getElementById('devLab').hidden = m !== 'one';
+    document.getElementById('mGrid').setAttribute('aria-pressed', m === 'grid'); document.getElementById('mOne').setAttribute('aria-pressed', m === 'one');
+    if (m === 'grid') grid(); else one();
+  }
+  document.getElementById('mGrid').onclick = function(){ setMode('grid'); };
+  document.getElementById('mOne').onclick = function(){ setMode('one'); };
+  document.querySelectorAll('#days button').forEach(function(b){ b.onclick = function(){
+    S.day = b.dataset.d; document.querySelectorAll('#days button').forEach(function(x){ x.setAttribute('aria-pressed', x === b); }); setMode(S.mode);
+  }; });
+  document.querySelectorAll('#devs button').forEach(function(b){ b.onclick = function(){
+    S.dev = b.dataset.v; document.querySelectorAll('#devs button').forEach(function(x){ x.setAttribute('aria-pressed', x === b); }); one();
+  }; });
+  // 창 크기가 바뀌면 축소 비율만 다시 맞춘다 (iframe 을 다시 만들면 매번 처음부터 다시 불러온다)
+  window.addEventListener('resize', function(){
+    if (S.mode === 'grid') {
+      document.querySelectorAll('#grid .cell').forEach(function(cell){ fit(cell, 414, 868, .7); });
+    } else {
+      var cell = document.querySelector('#one .cell'), pc = S.dev === 'pc';
+      if (cell) fit(cell, pc?1280:414, pc?800:868, Math.min(1, (window.innerHeight - 260) / (pc?800:868)));
+    }
+  });
+  if (!D.length) { document.getElementById('grid').innerHTML = '<p style="padding:0 0 0 4px">형식 목록을 불러오지 못했습니다.</p>'; return; }
+  setMode('grid');
+})();
+</script>
+</body>
+</html>

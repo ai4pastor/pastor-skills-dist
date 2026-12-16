@@ -1,0 +1,1237 @@
+<!doctype html>
+<!--
+  pastor-devotion 손으로 만지는 묵상 — 「묵상 노트」 (코드 notes)
+  잡지 지면 같은 하루 지면 위에 질문마다 직접 적고, 금요일 끝 「나의 한 주」에서 다섯 날을 한 장으로 모아 복사·인쇄한다.
+
+  모드 (html 태그의 data-mode)
+    없음     시안 — 시안 색 칩, 해시 p·d·s 모두 동작 (본보기를 그대로 열었을 때)
+    preview  목사님 미리보기 — 해시 p(색)·d(날)만, s 끔, 색 칩 없음
+    build    성도에게 가는 최종본 — 색은 data-palette 로 고정(p 무시), d(날 바로가기)만, s 끔,
+             색 칩·예시 답·보여 주기용 고정 상태는 만들지 않는다
+
+  주소 해시 (#d=2 · #p=2&d=3 처럼 & 로 잇는다)
+    p=1|2|3   색 — 1 백합화 · 2 성막(청·자·홍·금, 날마다 색이 돈다) · 3 광야. 없으면 data-palette
+    d=0       표지(차례 01~05, 「적은 날 n/5」) · d=1..5 월~금 하루 지면 · d=6 나의 한 주(복사·인쇄)
+    s=1|2|3   (시안만) 말씀 · 주일 말씀 · 나의 묵상 쓰는 칸으로 스크롤
+    s=memo    (시안만) 첫 낱말의 말씀 메모가 열린 상태
+    s=filled  (시안만) 쓰는 칸에 예시 답이 채워진 상태 — 저장하지 않는다. d=6&s=filled 는 모인 한 주
+    (s 값은 쉼표로 함께: s=filled,3)
+
+  저장 (localStorage — 실패하면 이 화면 메모리에만)
+    열쇠 앞머리 dv-notes-(data-doc)- , data-doc 가 없으면 dv-notes- . 답은 앞머리 + answers 한 열쇠에 모은다.
+    열쇠는 스크립트의 skey() 한 곳에서만 만든다.
+  내용은 devotion-data 블록의 JSON 하나에서만 읽는다 (빌드 도구가 이 블록과 html 태그·제목을 바꿔 끼운다).
+-->
+<html lang="ko" data-palette="1" data-view="cover">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>5일 묵상 노트</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@100..900&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{
+  --serif:"Hahmlet","Noto Serif KR","Nanum Myeongjo",serif;
+  --sans:"Pretendard Variable","Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
+  --pad:24px;--hang:-.07em;
+  --fs:18px;--fs-k:13.5px;--fs-v:24px;--fs-t:35px;--fs-n:104px;--fs-sub:18px;--fs-q:20px;--fs-key:22px;--fs-pr:19.5px;--fs-cv:46px;
+  --aside:300px;--gap:40px;--memo:200px;--lh-a:34px
+}
+/* 색 체계 — 1 백합화 */
+html{--bg:#F9F9F5;--surface:#FFFFFF;--ink:#1E2420;--muted:#5A645D;--acc:#3B7A4C;--acc-ink:#3B7A4C;--deco:#E6B3AA;--line:#E2E7DF;--ruled:#D5DDD2;--ul:#C2766A;--tint:#F7E7E3;--c1:#3B7A4C;--c2:#3B7A4C;--c3:#3B7A4C;--dc:var(--acc);--dci:var(--acc-ink)}
+/* 2 성막 — 청·자·홍 + 금 */
+html[data-palette="2"]{--bg:#F5F1E8;--surface:#FFFFFF;--ink:#1B1A2E;--muted:#59566E;--acc:#2A3A8C;--acc-ink:#2A3A8C;--deco:#B08A3A;--line:#E5DCCB;--ruled:#E0D4BE;--ul:#9E7B31;--tint:#F1E6CD;--c1:#2A3A8C;--c2:#6A2C79;--c3:#A3262E}
+/* 3 광야 */
+html[data-palette="3"]{--bg:#F0E5D4;--surface:#FBF5EC;--ink:#2E241B;--muted:#6D5C49;--acc:#B0532C;--acc-ink:#96441F;--deco:#77885A;--line:#DFCFB8;--ruled:#DCCAAE;--ul:#6F8052;--tint:#E6E4CC;--c1:#B0532C;--c2:#B0532C;--c3:#B0532C}
+[data-i]{--dc:var(--c1)}
+[data-i="2"],[data-i="5"]{--dc:var(--c2)}
+[data-i="3"]{--dc:var(--c3)}
+html[data-palette="2"] [data-i]{--dci:var(--dc)}
+
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;background:var(--bg)}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:var(--fs);line-height:1.8;word-break:keep-all;overflow-wrap:break-word;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);transition:background-color .3s}
+h1,h2,h3,p,ol,ul,figure,blockquote{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit;word-break:keep-all;-webkit-tap-highlight-color:transparent}
+svg{display:block}
+:focus-visible{outline:3px solid var(--dc);outline-offset:3px}
+[tabindex="-1"]:focus{outline:none}
+[hidden]{display:none!important}
+.views{overflow-x:hidden;overflow-x:clip}
+.view{animation:vin .45s cubic-bezier(.2,.7,.2,1) both}
+@keyframes vin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.sheet{max-width:1320px;margin:0 auto;padding:0 var(--pad)}
+.k{font:700 var(--fs-k)/1.4 var(--sans);letter-spacing:.08em;color:var(--dci)}
+/* 줄바꿈 다듬기 — 제목은 고르게, 문단은 끝줄 외톨이 없이 (지원하지 않는 브라우저는 보통 줄바꿈) */
+.cv-t span,.dh-t span,.key span,.ph,.toc-l,.nx-l,.nb-h,.memo-w,.cv-ser .s2,.wk-t,.wk-vow,.q span{text-wrap:balance}
+.mp,.pull-t,.dh-sub,.cv-intro,.memo-t,.wk-a,.pr-t span,.cv-guide{text-wrap:pretty}
+.fail{max-width:640px;margin:22vh auto 0;padding:0 24px;font:700 21px/1.6 var(--serif);text-align:center}
+
+/* 머리띠(러닝 헤드) */
+.rh{max-width:1320px;margin:0 auto;padding:env(safe-area-inset-top) var(--pad) 0}
+.rh-in{display:flex;align-items:center;gap:16px;min-height:50px;border-bottom:1px solid var(--ink)}
+.rh-brand{display:none;min-width:0;align-items:baseline;gap:14px}
+.rh-brand b{font:800 19px/1 var(--serif);letter-spacing:-.01em;white-space:nowrap}
+.rh-brand span{font-size:14px;line-height:1.4;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rh-nav{display:flex;align-items:center;flex:1;justify-content:flex-end}
+.rh-btn{position:relative;min-width:44px;height:50px;padding:0 2px;display:inline-flex;align-items:center;justify-content:center;font:600 15px/1 var(--sans);color:var(--muted);font-variant-numeric:tabular-nums;letter-spacing:.02em;white-space:nowrap}
+.rh-btn[aria-current="page"]{color:var(--ink);font-weight:800}
+.rh-btn[aria-current="page"]::after{content:"";position:absolute;left:9px;right:9px;bottom:-1px;height:3px;background:var(--dc)}
+.rh-pip.is-done::before{content:"";position:absolute;top:8px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--dc)}
+.rh-home{margin-right:auto;justify-content:flex-start;padding-right:8px}
+.rh-wk{padding-left:8px}
+
+/* 표지 */
+.mast{padding-top:calc(env(safe-area-inset-top) + 16px)}
+.mast-row{position:relative;display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:4px solid var(--ink);border-bottom:1px solid var(--ink);padding:13px 0 10px}
+.mast-row::before{content:"";position:absolute;left:0;right:0;top:4px;height:2px;background:var(--deco)}
+.mast-name{font:800 22px/1.2 var(--serif);letter-spacing:-.01em}
+.mast-meta{font:600 13.5px/1.4 var(--sans);letter-spacing:.1em;color:var(--muted);text-align:right}
+.cv{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+.cv-hero{padding-top:38px}
+.cv-t{margin-top:14px;font:800 var(--fs-cv)/1.13 var(--serif);letter-spacing:-.035em}
+.cv-t span{display:block}
+.cv-t .l2{color:var(--acc)}
+.cv-t.is-long{font-size:calc(var(--fs-cv) * .78);line-height:1.16}
+.cv-ser{margin-top:28px;padding-top:16px;border-top:1px solid var(--line)}
+.cv-ser .s1{display:block;font:700 13.5px/1.4 var(--sans);letter-spacing:.08em;color:var(--muted)}
+.cv-ser .s2{display:block;margin-top:4px;font:700 22px/1.45 var(--serif);letter-spacing:-.01em}
+.cv-intro{margin-top:12px;max-width:34em}
+.cv-side{margin-top:48px}
+.toc-h{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding-bottom:10px;border-bottom:2px solid var(--ink)}
+.toc-h h2{font:800 24px/1.2 var(--serif)}
+.prog{display:flex;align-items:center;gap:10px;font:600 15px/1.4 var(--sans);color:var(--muted);white-space:nowrap}
+.prog b{color:var(--ink);font-weight:800;font-size:17px}
+.prog-bar{display:flex;gap:4px}
+.prog-bar i{display:block;width:10px;height:10px;border:1.5px solid var(--dc)}
+.prog-bar i.on{background:var(--dc)}
+.toc{list-style:none;padding:0}
+.toc li{border-bottom:1px solid var(--line)}
+.toc-row{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:16px;padding:14px 0;min-height:82px;text-align:left}
+.toc-n{font:800 48px/1 var(--serif);letter-spacing:-.05em;color:var(--dc);min-width:1.3em}
+.toc-b{min-width:0}
+.toc-l{display:block;font:700 20px/1.4 var(--serif);letter-spacing:-.01em}
+.toc-m{display:block;margin-top:2px;font:500 15px/1.5 var(--sans);color:var(--muted)}
+.toc-s{display:inline-flex;align-items:center;gap:3px;margin-left:8px;font:700 12.5px/1 var(--sans);letter-spacing:.04em;color:var(--dci);vertical-align:3px;white-space:nowrap}
+.toc-s svg{width:13px;height:13px}
+.toc-a{width:22px;height:22px;color:var(--muted);transition:transform .2s}
+.cv-act{margin-top:28px}
+.cv-guide{margin-top:16px;font-size:17px;line-height:1.75;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 22px;border:1.5px solid var(--ink);font:700 17px/1.3 var(--sans);color:var(--ink);text-align:center;transition:background-color .2s,color .2s,border-color .2s}
+.btn svg{width:20px;height:20px;flex:none}
+.btn-solid{background:var(--ink);color:var(--bg)}
+.btn-wide{width:100%}
+
+/* 하루 지면 */
+.day .sheet{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+.dh{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"n k" "t t" "s s";column-gap:14px;align-items:end;padding-top:26px}
+.dh-n{grid-area:n;margin-left:var(--hang);font:800 var(--fs-n)/.8 var(--serif);letter-spacing:-.06em;color:var(--dc);white-space:nowrap}
+.dh-k{grid-area:k;padding-bottom:.15em}
+.dh-wd{display:block;font:800 22px/1.25 var(--serif);letter-spacing:-.01em}
+.dh-lb{display:block;margin-top:5px}
+.dh-t{grid-area:t;margin-top:20px;padding-top:20px;border-top:1px solid var(--ink);font:800 var(--fs-t)/1.24 var(--serif);letter-spacing:-.03em}
+.dh-t span{display:block}
+.dh-sub{grid-area:s;margin-top:14px;font-size:var(--fs-sub);line-height:1.72;color:var(--muted)}
+.sec{position:relative;margin-top:52px}
+.sh{display:flex;align-items:center;gap:12px;margin-bottom:16px;font:700 var(--fs-k)/1.4 var(--sans);letter-spacing:.08em;color:var(--dci)}
+.sh::after{content:"";flex:1;height:1px;background:var(--line)}
+
+/* 구절 */
+.verse{border-left:6px solid var(--dc);padding:2px 0 4px 20px}
+.vl{font:500 var(--fs-v)/1.62 var(--serif);letter-spacing:-.012em}
+.ph{display:block;padding-left:.8em;text-indent:-.8em}
+.fw{cursor:pointer;text-decoration:underline;text-decoration-color:var(--ul);text-decoration-thickness:2px;text-underline-offset:.26em;text-decoration-skip-ink:none;padding:.3em 0;border-radius:2px;transition:background-color .2s,text-decoration-color .2s}
+.fw.on{background:var(--tint);text-decoration-color:var(--dc);text-decoration-thickness:3px}
+.cite{display:flex;align-items:center;gap:10px;margin-top:16px;font:700 14.5px/1.4 var(--sans);letter-spacing:.06em;color:var(--dci)}
+.cite::before{content:"";width:22px;height:1.5px;background:currentColor}
+.memo-col{margin-top:16px}
+.memo-hint{display:flex;align-items:baseline;gap:10px;font:500 15px/1.6 var(--sans);color:var(--muted)}
+.memo-hint i{flex:none;display:block;width:24px;border-bottom:2px solid var(--ul);transform:translateY(-4px)}
+.memo{position:relative;padding:12px 46px 2px 0;border-top:2px solid var(--dc);animation:mo .3s ease both}
+@keyframes mo{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.memo-k{font:700 13px/1.4 var(--sans);letter-spacing:.08em;color:var(--dci)}
+.memo-w{margin-top:6px;font:700 19px/1.45 var(--serif);letter-spacing:-.01em}
+.memo-t{margin-top:6px;font-size:17px;line-height:1.75}
+.memo-x{position:absolute;top:2px;right:-8px;width:44px;height:44px;display:grid;place-items:center;color:var(--muted)}
+.memo-x svg{width:20px;height:20px}
+
+/* 주일 말씀 중에서 */
+.pull-m{display:block;height:.4em;margin-left:-.04em;font:800 92px/.9 var(--serif);color:var(--dc)}
+.pull-t{margin-top:16px;font:500 var(--fs-q)/1.78 var(--serif);letter-spacing:-.01em}
+.pull-f{margin-top:14px;font:600 14.5px/1.5 var(--sans);color:var(--muted)}
+
+/* 묵상 */
+.key{margin-bottom:20px;font:700 var(--fs-key)/1.5 var(--serif);letter-spacing:-.02em}
+.key span{display:block}
+.mp{max-width:34em}
+.mp+.mp{margin-top:1em}
+
+/* 나의 묵상 (쓰는 칸) */
+.nb{margin:56px calc(-1 * var(--pad)) 0;padding:34px var(--pad) 38px;background:var(--surface);border-top:1px solid var(--ink);border-bottom:1px solid var(--line)}
+.nb-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.nb-day{font:600 13.5px/1.4 var(--sans);letter-spacing:.06em;color:var(--muted)}
+.nb-h{margin-top:12px;font:700 22px/1.45 var(--serif);letter-spacing:-.02em}
+.qa{margin-top:28px}
+.q{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:baseline;font:600 17.5px/1.65 var(--sans)}
+.qn{min-width:.7em;font:800 23px/1 var(--serif);color:var(--dc)}
+.ans{display:block;width:100%;min-height:calc(var(--lh-a) * 3 + 4px);margin-top:10px;padding:2px 4px 0 14px;border:0;border-radius:0;resize:none;overflow:hidden;background-color:transparent;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--lh-a) - 1px),var(--ruled) calc(var(--lh-a) - 1px),var(--ruled) var(--lh-a));background-position:0 2px;font:400 18px/var(--lh-a) var(--sans);color:var(--ink);word-break:keep-all;overflow-wrap:break-word;-webkit-appearance:none;appearance:none;transition:box-shadow .2s}
+.ans:focus{outline:none;box-shadow:inset 3px 0 0 var(--dc)}
+.ans::placeholder,.vow-i::placeholder{color:var(--muted);opacity:.8}
+.st{display:flex;align-items:center;gap:6px;min-height:22px;margin-top:4px;font:600 13.5px/1.4 var(--sans);color:var(--muted);opacity:0;transition:opacity .3s}
+.st.show{opacity:1}
+.st.pulse svg{animation:pu .5s ease}
+@keyframes pu{0%{transform:scale(.6)}60%{transform:scale(1.25)}100%{transform:none}}
+.st svg{width:14px;height:14px;color:var(--dc)}
+.vow{margin-top:22px;padding-top:20px;border-top:1px dashed var(--ruled)}
+.vow-l{display:block}
+.vow-i{display:block;width:100%;min-height:52px;margin-top:6px;padding:10px 2px;border:0;border-bottom:2px solid var(--ink);border-radius:0;background:transparent;resize:none;overflow:hidden;font:600 20px/1.5 var(--serif);color:var(--ink);word-break:keep-all;overflow-wrap:break-word;-webkit-appearance:none;appearance:none}
+.vow-i:focus{outline:none;border-bottom-color:var(--dc);box-shadow:0 1px 0 var(--dc)}
+.privacy{display:flex;gap:8px;align-items:flex-start;margin-top:22px;font-size:15px;line-height:1.6;color:var(--muted)}
+.privacy svg{flex:none;width:16px;height:16px;margin-top:3px}
+.pm{display:none}
+
+/* 기도 */
+.pr-t{font:500 var(--fs-pr)/1.85 var(--serif);letter-spacing:-.01em}
+.pr-t span{display:block}
+.pr-t span+span{margin-top:.35em}
+.amen{display:flex;align-items:center;gap:12px;margin-top:12px;font:800 var(--fs-pr)/1.4 var(--serif);color:var(--dc)}
+.amen::before{content:"";width:28px;height:2px;background:var(--deco)}
+
+/* 다음 날 */
+.nx{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:16px;min-height:90px;padding:18px 0;border-top:2px solid var(--ink);border-bottom:1px solid var(--ink);text-align:left}
+.nx-n{font:800 52px/1 var(--serif);letter-spacing:-.05em;color:var(--dc)}
+.nx-ic{width:44px;height:44px;color:var(--dc)}
+.nx-l{display:block;font:700 21px/1.4 var(--serif);letter-spacing:-.01em}
+.nx-m{display:block;margin-top:3px;font:500 15px/1.55 var(--sans);color:var(--muted)}
+.nx-a{width:26px;height:26px;transition:transform .2s}
+
+/* 나의 한 주 */
+.wk .sheet{max-width:980px;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.wk-head{padding-top:30px}
+.wk-t{margin-top:10px;font:800 var(--fs-t)/1.2 var(--serif);letter-spacing:-.03em}
+.wk-q{margin-top:26px;padding-top:24px;border-top:1px solid var(--ink)}
+.wk-list{list-style:none;margin-top:40px;padding:0;border-top:2px solid var(--ink)}
+.wk-row{display:grid;grid-template-columns:minmax(0,1fr);row-gap:12px;padding:24px 0;border-bottom:1px solid var(--line)}
+.wk-meta{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;row-gap:6px}
+.wk-n{margin-right:2px;font:800 44px/1 var(--serif);letter-spacing:-.05em;color:var(--dc)}
+.wk-wd{font:800 19px/1.3 var(--serif)}
+.wk-c{font:600 15px/1.4 var(--sans);color:var(--muted)}
+.wk-w{display:inline-block;padding:5px 9px 4px;border:1.5px solid currentColor;font:700 13.5px/1.2 var(--sans);letter-spacing:.08em;color:var(--dci)}
+.wk-vow{font:700 21px/1.55 var(--serif);letter-spacing:-.01em}
+.wk-lab{display:block;margin-bottom:3px;font:700 13px/1.4 var(--sans);letter-spacing:.08em;color:var(--dci)}
+.wk-qq{margin-top:14px;font-size:15px;line-height:1.6;color:var(--muted)}
+.wk-vow+.wk-qa .wk-qq{margin-top:16px}
+.wk-a{margin-top:3px;white-space:pre-wrap}
+.wk-none{font-size:17px;color:var(--muted)}
+.wk-go{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin-top:4px;font:600 15px/1.3 var(--sans);color:var(--dci)}
+.wk-go svg{width:16px;height:16px}
+.wk-empty{margin-top:40px;padding-top:28px;border-top:2px solid var(--ink)}
+.wk-empty p{font:600 20px/1.7 var(--serif)}
+.wk-empty .btn{margin-top:22px}
+.wk-act{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+.wk-help{flex-basis:100%;font-size:15.5px;line-height:1.6;color:var(--muted)}
+.wk-act .btn{flex:1 1 220px}
+.wk-msg{flex-basis:100%;min-height:1.6em;font:600 16px/1.6 var(--sans);color:var(--dci)}
+.wk-msg:empty{min-height:0}
+.wk-fb{flex-basis:100%;width:100%;min-height:180px;padding:14px;border:1px solid var(--ruled);background:var(--surface);color:var(--ink);font:400 16px/1.7 var(--sans);resize:vertical}
+.cp-tmp{position:fixed;top:0;left:0;width:2px;height:2px;padding:0;border:0;opacity:0;font-size:16px}
+
+/* 시안 색 칩 (혼자 열었을 때만) */
+.chip{position:fixed;z-index:40;left:max(10px,env(safe-area-inset-left));bottom:max(10px,env(safe-area-inset-bottom));display:flex;align-items:center;padding:0 2px 0 12px;border:1.5px dashed var(--muted);border-radius:999px;background:var(--bg);font:600 12.5px/1 var(--sans);color:var(--muted);box-shadow:0 2px 12px rgba(0,0,0,.07)}
+.chip button{width:44px;height:44px;display:grid;place-items:center}
+.chip button span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1px solid var(--ruled);background:var(--surface);color:var(--ink);font:700 12.5px/1 var(--sans)}
+.chip button[aria-pressed="true"] span{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+
+@media (hover:hover){
+  .rh-btn:hover{color:var(--ink)}
+  .toc-row:hover .toc-l,.nx:hover .nx-l{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px}
+  .toc-row:hover .toc-a,.nx:hover .nx-a{transform:translateX(4px)}
+  .btn:hover{background:var(--ink);color:var(--bg)}
+  .btn-solid:hover{background:var(--dc);border-color:var(--dc)}
+  .fw:hover{text-decoration-color:var(--dc)}
+  .memo-x:hover,.wk-go:hover{color:var(--ink)}
+}
+@media (max-width:374px){
+  :root{--pad:20px;--fs-v:23px;--fs-t:32px;--fs-n:92px;--fs-cv:41px}
+  .rh{padding-left:14px;padding-right:14px}
+  .toc-n{font-size:42px}
+}
+@media (min-width:834px){
+  :root{--pad:40px;--hang:-.11em;--fs:19px;--fs-v:27px;--fs-t:44px;--fs-n:124px;--fs-sub:19px;--fs-q:22px;--fs-key:24px;--fs-pr:21px;--fs-cv:70px}
+  .rh-brand{display:flex}
+  .rh-nav{flex:none;margin-left:auto}
+  .rh-home{margin-right:6px}
+  .mast-name{font-size:26px}
+  .cv-grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);column-gap:64px;align-items:start}
+  .cv-hero{padding-top:52px}
+  .cv-side{margin-top:0;padding-top:60px}
+  .cv-ser .s2{font-size:25px}
+  .dgrid{display:grid;grid-template-columns:minmax(0,1fr) var(--aside);column-gap:var(--gap);align-items:start}
+  .dgrid>*{grid-column:1}
+  .dgrid>.nb{grid-column:2;grid-row:1/span 6;align-self:stretch;margin:0;padding:28px 0 0;background:none;border:0}
+  .nb-in{position:sticky;top:20px;max-height:calc(100vh - 40px);overflow:auto;overscroll-behavior:contain;padding:22px 24px 24px;background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--dc)}
+  .dh-wd{font-size:24px}
+  .wk-row{grid-template-columns:190px minmax(0,1fr);column-gap:32px}
+  .wk-meta{flex-direction:column;align-items:flex-start}
+  .wk-n{font-size:52px;margin-bottom:6px}
+}
+@media (min-width:1180px){
+  :root{--fs:20px;--fs-v:30px;--fs-t:54px;--fs-n:164px;--fs-sub:21px;--fs-q:23px;--fs-key:27px;--fs-pr:22px;--fs-cv:88px;--aside:330px;--gap:56px;--memo:210px;--ml:116px;--hang:-96px}
+  .day .sheet{padding-left:var(--ml);padding-right:48px}
+  .dh{column-gap:22px}
+  .dh-wd{font-size:26px}
+  .sec .sh{position:absolute;right:calc(100% + 22px);top:.35em;width:calc(var(--ml) - 34px);display:block;margin:0;text-align:right;line-height:1.5}
+  .sec .sh::after{display:none}
+  .scr:not(.no-memo) .sb{display:grid;grid-template-columns:minmax(0,1fr) var(--memo);column-gap:36px;align-items:start}
+  .memo-col{margin-top:6px}
+  .memo-hint{display:block;font-size:14.5px}
+  .memo-hint i{width:28px;margin-bottom:10px;transform:none}
+  .memo{padding-right:40px}
+  .memo-t{font-size:16.5px}
+  .nb-in{padding:24px 26px 26px}
+}
+@media (min-width:834px) and (max-height:920px){
+  .ans{min-height:calc(var(--lh-a) * 2 + 4px)}
+  .qa{margin-top:20px}
+  .vow{margin-top:14px;padding-top:16px}
+  .privacy{margin-top:16px}
+}
+@media (min-width:834px) and (max-height:560px){
+  .nb-in{position:static;max-height:none;overflow:visible}
+}
+@media (min-width:1600px){
+  :root{--fs:22px;--fs-v:35px;--fs-t:64px;--fs-n:200px;--fs-sub:23px;--fs-q:26px;--fs-key:30px;--fs-pr:25px;--fs-cv:104px;--aside:400px;--gap:72px;--memo:250px;--ml:150px;--hang:-124px}
+  .sheet,.rh{max-width:1600px}
+  .wk .sheet{max-width:1080px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@media print{
+  @page{margin:15mm 14mm}
+  :root{--fs:10.5pt;--fs-k:8.5pt;--fs-v:13.5pt;--fs-t:19pt;--fs-n:40pt;--fs-sub:10.5pt;--fs-q:11.5pt;--fs-key:12pt;--fs-pr:11pt;--fs-cv:26pt;--pad:0px;--hang:0px}
+  html,body{background:#fff!important}
+  html{--bg:#fff;--surface:#fff}
+  body{padding:0}
+  .rh,.chip,.cv-side,.nx-w,.memo-col,.wk-act,.wk-go,.st,.privacy{display:none!important}
+  .view{animation:none!important}
+  html:not([data-view="week"]) .view.cover,html:not([data-view="week"]) .view.day{display:block!important}
+  html:not([data-view="week"]) .view.week{display:none!important}
+  html[data-view="week"] .view:not(.week){display:none!important}
+  html[data-view="week"] .view.week{display:block!important}
+  .view.day{break-before:page}
+  #v1{break-before:auto}
+  .cv{padding-bottom:14pt}
+  .mast{padding-top:0}
+  .cv-hero{padding-top:12pt!important}
+  .cv-intro{display:none}
+  .cv-ser{margin-top:10pt;padding-top:8pt}
+  .dh-wd{font-size:14pt}
+  .dh-t{margin-top:10pt;padding-top:10pt}
+  .pull-m{font-size:48pt}
+  .pull-t{margin-top:8pt}
+  .key{margin-bottom:8pt}
+  .nb-h{font-size:12.5pt}
+  .q{font-size:10.5pt}
+  .qn{font-size:13pt}
+  .qa{margin-top:10pt;break-inside:avoid}
+  .vow{margin-top:10pt;padding-top:8pt;break-inside:avoid}
+  .sheet,.day .sheet,.wk .sheet{max-width:none;padding:0!important}
+  .cv-grid,.dgrid,.scr .sb{display:block!important}
+  .dh{padding-top:0}
+  .dh-n{margin-left:0!important}
+  .sec{margin-top:13pt;break-inside:avoid}
+  .dh{break-after:avoid}
+  .sec .sh{position:static!important;width:auto!important;display:flex!important;text-align:left!important;margin-bottom:6pt!important}
+  .sec .sh::after{display:block!important}
+  .nb{margin:14pt 0 0!important;padding:10pt 0 0!important;background:none!important;border:0!important;border-top:1px solid #000!important}
+  .nb-in{position:static!important;max-height:none!important;overflow:visible!important;padding:0!important;border:0!important;background:none!important}
+  .ans,.vow-i{display:none!important}
+  .pm{display:block;margin-top:6pt;white-space:pre-wrap;line-height:1.7}
+  .pm-l{display:block;height:7.5mm;border-bottom:1px solid #999}
+  .fw{text-decoration:none!important;background:none!important}
+  .wk-row{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<nav id="rh" class="rh" aria-label="지면 이동" hidden></nav>
+<main id="views" class="views"></main>
+<p id="fw-desc" hidden>누르면 말씀 메모가 열립니다</p>
+<noscript><p class="fail">이 묵상 자료는 자바스크립트가 켜져 있어야 보입니다.</p></noscript>
+<script type="application/json" id="devotion-data">{
+  "series": "사도신경 강해 18",
+  "sermon_title": "죄를 용서받는 것과",
+  "cover_line1": "넘어져도,",
+  "cover_line2": "돌아갈 곳이 있습니다.",
+  "cover_intro": "\"죄를 용서받는 것을 믿습니다.\" — 박해 후 돌아온 사람들의 자리에서 태어난 한 줄. 우리도 그 자리에서 한 주를 함께 살아갑니다.",
+  "cover_guide": "매일 한 편씩 — 본문 한 구절, 핵심 한 문장, 짧은 묵상글과 기도.",
+  "week_quote": "겸손하게, 나도 넘어질 수 있는 존재임을 알고. 담대하게, 넘어져도 돌아갈 곳이 있음을 알고. 따뜻하게, 돌아오는 자를 품는 공동체의 일원으로 살아가시기를 바랍니다.",
+  "days": [
+    {
+      "weekday": "월",
+      "label": "돌아온 사람들",
+      "one_word": "돌아옴",
+      "title_line1": "돌아온 자도",
+      "title_line2": "품는 교회.",
+      "subhead": "박해 앞에서 무너진 사람들이 다시 돌아왔을 때, 교회는 결정해야 했습니다.",
+      "scripture": "하나님께서는 교만한 자들을 물리치시고, 겸손한 사람들에게 은혜를 주신다.",
+      "scripture_cite": "야고보서 4:6",
+      "cite_short": "약 4:6",
+      "phrases": ["하나님께서는", "교만한 자들을 물리치시고,", "겸손한 사람들에게", "은혜를 주신다."],
+      "memory_hide": ["은혜를", "겸손한", "교만한", "물리치시고,"],
+      "focus_words": [
+        {"word": "은혜를 주신다", "note": "넘어진 사람도 다시 안아주는 곳이 교회다."}
+      ],
+      "sermon_quote": "교회는 도대체 어떤 곳인가? 한 번도 넘어진 적 없는 사람들만 모인 곳인가? 아니면 넘어지고, 연약하고, 흔들리는 사람들에게도 열려 있는 곳인가?",
+      "quiz": {"answer": "열려 있는", "choices": ["열려 있는", "닫혀 있는", "숨겨진"]},
+      "key1": "\"죄를 용서받는 것\"이라는 고백은,",
+      "key2": "돌아온 사람들의 자리에서 태어났습니다.",
+      "med_p1": "A.D. 300년대, 박해가 끝나고 두려움에 무너졌던 신자들이 교회로 돌아오기 시작했습니다. 끝까지 믿음을 지킨 사람들 옆에, 잠시 무너졌다 돌아온 사람들이 함께 앉아 있었습니다.",
+      "med_p2": "교회는 오랜 논쟁 끝에 결정했습니다. \"넘어진 사람도 다시 안아주는 곳이 교회다.\" 이 결정이 너무나 중요했기에, 사도신경에 \"죄를 용서받는 것\"이라는 한 줄이 들어왔습니다.",
+      "app_headline": "한 사람을 떠올리며 오늘 마음을 열기.",
+      "q1": "내가 마음에서 밀어내고 있는 사람이 있습니까? 그 사람도 같은 은혜 안에 있다면, 어떻게 다르게 보일까요?",
+      "q2": "\"교회는 넘어진 사람도 안아주는 곳이다.\" 이 한 문장이 오늘 나에게 어떤 의미로 다가옵니까?",
+      "prayer": "예수님, 누군가의 약함을 정죄로 보지 않게 하소서.\n저도 그 자리에 있을 수 있는 사람임을 잊지 않게 하소서."
+    },
+    {
+      "weekday": "화",
+      "label": "단번에 끝난 용서",
+      "one_word": "용서",
+      "title_line1": "용서는 이미",
+      "title_line2": "끝나 있었습니다.",
+      "subhead": "우리가 매번 새롭게 받아내야 하는 게 아닙니다. 그것은 십자가에서 끝났습니다.",
+      "scripture": "우리가 우리 죄를 자백하면, 하나님은 신실하시고 의로우신 분이셔서, 우리 죄를 용서하시고, 모든 불의에서 우리를 깨끗하게 해주실 것입니다.",
+      "scripture_cite": "요한일서 1:9",
+      "cite_short": "요일 1:9",
+      "phrases": ["우리가 우리 죄를 자백하면,", "하나님은 신실하시고 의로우신 분이셔서,", "우리 죄를 용서하시고,", "모든 불의에서 우리를 깨끗하게 해주실 것입니다."],
+      "memory_hide": ["자백하면,", "신실하시고", "용서하시고,", "깨끗하게", "의로우신"],
+      "focus_words": [
+        {"word": "자백하면", "note": "자백하면 됩니다. 그분이 신실하셔서 받아주십니다."},
+        {"word": "깨끗하게", "note": "처음부터 다시 시작할 필요는 없습니다."}
+      ],
+      "sermon_quote": "넘어진 사람이 돌아왔을 때 다시 세례를 받을 필요는 없습니다. 왜냐하면 죄에 대한 궁극적인 용서는 예수님의 십자가에서 단번에 완성되었기 때문입니다.",
+      "quiz": {"answer": "단번에", "choices": ["단번에", "조금씩", "언젠가"]},
+      "key1": "용서받기 위해 다시",
+      "key2": "무엇을 할 필요가 없습니다.",
+      "med_p1": "돌아온 사람들에게 교회가 가장 먼저 받은 질문은 이것이었습니다. \"다시 세례를 받아야 하나?\" 교회의 답은 분명했습니다 — 필요 없다.",
+      "med_p2": "죄에 대한 궁극적인 용서는 십자가에서 단번에 완성되었기 때문입니다. 우리도 마찬가지입니다. 자백하면 됩니다. 그분이 신실하셔서 받아주십니다. 처음부터 다시 시작할 필요는 없습니다.",
+      "app_headline": "정직하게 한 가지를 꺼내 놓기.",
+      "q1": "오늘 마음에서 자꾸 떠오르는, 자백하고 싶은 한 가지가 있습니까?",
+      "q2": "그 자백을 \"다시 시작\"이 아니라 \"이미 끝난 일을 받는 것\"으로 듣는다면, 무엇이 달라집니까?",
+      "prayer": "예수님, 십자가에서 이미 다 이루셨음을 믿습니다.\n오늘 정직하게 꺼내 놓고, 깨끗하게 받게 하소서."
+    },
+    {
+      "weekday": "수",
+      "label": "겸손",
+      "one_word": "겸손",
+      "title_line1": "\"나는 절대\"",
+      "title_line2": "그 마음을 조심하기.",
+      "subhead": "박해 앞에서 무너진 사람들도 처음에는 그렇게 생각했을 것입니다.",
+      "scripture": "그러므로 서 있다고 생각하는 사람은 넘어지지 않도록 조심하십시오.",
+      "scripture_cite": "고린도전서 10:12",
+      "cite_short": "고전 10:12",
+      "phrases": ["그러므로", "서 있다고 생각하는 사람은", "넘어지지 않도록", "조심하십시오."],
+      "memory_hide": ["넘어지지", "조심하십시오.", "생각하는", "있다고"],
+      "focus_words": [
+        {"word": "서 있다고 생각하는 사람은", "note": "오래 교회를 다녔고 한 번도 떠나지 않았다면, 그것은 내가 더 강해서가 아닙니다."}
+      ],
+      "sermon_quote": "나는 절대 넘어지지 않을 것이라고 생각하는 그 마음 자체가 이미 위험한 것입니다.",
+      "quiz": {"answer": "위험한", "choices": ["위험한", "겸손한", "든든한"]},
+      "key1": "내 강함이 아니라,",
+      "key2": "은혜 위에 서 있는 것입니다.",
+      "med_p1": "친구의 조롱, 세상의 유혹, 도저히 이해할 수 없는 고통 앞에서 우리도 잠시 하나님을 떠나게 될 수 있습니다. 부끄러운 게 아니라 솔직한 이야기입니다.",
+      "med_p2": "오래 교회를 다녔고 한 번도 떠나지 않았다면, 그것은 내가 더 강해서가 아닙니다. 더 큰 은혜 안에 있었기에 가능했던 것입니다. 이 사실을 인정하는 것 — 그것이 겸손입니다.",
+      "app_headline": "가장 자신 있는 영역을 한 번 의심해 보기.",
+      "q1": "내가 \"나는 절대 그러지 않을 거야\"라고 말하는 영역은 어디입니까?",
+      "q2": "그 자리도 \"내 힘\"이 아니라 \"은혜\"임을 인정하면, 그분께 어떻게 기도하게 됩니까?",
+      "prayer": "예수님, 제가 서 있는 자리도 은혜임을 알게 하소서.\n넘어질 수 있는 자임을 잊지 않고, 늘 깨어 있게 하소서."
+    },
+    {
+      "weekday": "목",
+      "label": "그분의 신실함",
+      "one_word": "신실",
+      "title_line1": "내가 흔들려도,",
+      "title_line2": "그분은 신실합니다.",
+      "subhead": "우리의 신실함이 끊어져도, 그분의 신실함은 끊어지지 않습니다.",
+      "scripture": "우리는 신실하지 못하더라도, 그분은 언제나 신실하십니다. 그분은 자기를 부인할 수 없으시기 때문입니다.",
+      "scripture_cite": "디모데후서 2:13",
+      "cite_short": "딤후 2:13",
+      "phrases": ["우리는 신실하지 못하더라도,", "그분은 언제나 신실하십니다.", "그분은 자기를 부인할 수 없으시기 때문입니다."],
+      "memory_hide": ["신실하십니다.", "언제나", "부인할", "신실하지"],
+      "focus_words": [
+        {"word": "언제나 신실하십니다", "note": "그분의 신실하심이 우리의 흔들림보다 깊고, 우리의 배신보다 깁니다."}
+      ],
+      "sermon_quote": "우리가 떠나 있을 때에도 주님은 기다리고 계십니다. 우리의 신실함이 끊어져도, 그분의 신실함은 끊어지지 않습니다.",
+      "quiz": {"answer": "기다리고", "choices": ["기다리고", "실망하고", "멀어지고"]},
+      "key1": "내가 떠나 있을 때에도,",
+      "key2": "주님은 기다리고 계셨습니다.",
+      "med_p1": "지금 함께 배우고 있는 말씀이 중요한 이유가 여기에 있습니다. 혹시 앞으로 흔들리는 날이 오더라도, 이 말씀들이 씨앗처럼 마음에 심겨져서 가장 어두운 순간에도 빛이 됩니다.",
+      "med_p2": "돌아갈 곳이 있다는 것 — 그것이 담대함의 근거입니다. 그분의 신실하심이 우리의 흔들림보다 깊고, 우리의 배신보다 깁니다.",
+      "app_headline": "흔들렸던 시간을 은혜로 다시 보기.",
+      "q1": "한때 믿음에서 멀어졌던 시간이 있다면, 거기서도 주님이 어떻게 기다리고 계셨나요?",
+      "q2": "지금 흔들리고 있는 누군가에게 이 말씀을 어떻게 전할 수 있을까요?",
+      "prayer": "예수님, 제 신실하지 못함 위에 당신의 신실하심이 있습니다.\n흔들려도 돌아갈 곳이 당신임을 잊지 않게 하소서."
+    },
+    {
+      "weekday": "금",
+      "label": "같은 은혜 위에",
+      "one_word": "은혜",
+      "title_line1": "같은 은혜 위에",
+      "title_line2": "함께 선 가족.",
+      "subhead": "강한 사람도 약한 사람도, 모두가 같은 은혜 위에 서 있습니다. 예외가 없습니다.",
+      "scripture": "모든 사람이 죄를 범하였습니다. … 그리스도 예수 안에서 얻는 구원으로 말미암아, 하나님의 은혜로 값없이 의롭다는 선고를 받습니다.",
+      "scripture_cite": "로마서 3:23-24",
+      "cite_short": "롬 3:23-24",
+      "phrases": ["모든 사람이 죄를 범하였습니다. …", "그리스도 예수 안에서 얻는 구원으로 말미암아,", "하나님의 은혜로 값없이", "의롭다는 선고를 받습니다."],
+      "memory_hide": ["값없이", "은혜로", "의롭다는", "구원으로", "모든"],
+      "focus_words": [
+        {"word": "값없이", "note": "강한 사람도 약한 사람도, 모두가 같은 은혜 위에 서 있습니다. 예외가 없습니다."}
+      ],
+      "sermon_quote": "영적으로 강한 사람이든 약한 사람이든, 오래 믿은 사람이든 방금 돌아온 사람이든, 모두가 같은 은혜 위에 서 있습니다.",
+      "quiz": {"answer": "같은 은혜", "choices": ["같은 은혜", "각자의 자리", "다른 은혜"]},
+      "key1": "겸손하게, 담대하게,",
+      "key2": "그리고 따뜻하게.",
+      "med_p1": "\"죄를 용서받는 것을 믿습니다\"라는 고백은 세 자세를 동시에 요구합니다. 겸손하게 — 나도 넘어질 수 있는 존재임을 알고. 담대하게 — 넘어져도 돌아갈 곳이 있음을 알고.",
+      "med_p2": "그리고 따뜻하게 — 돌아오는 자를 정죄하지 않고, 넘어진 사람을 온유하게 일으키며, 함께 성장하는 가족이 되겠다는 선언입니다.",
+      "app_headline": "한 주의 묵상에서 한 가지를 챙겨가기.",
+      "q1": "이번 한 주, 내가 따뜻하게 품을 한 사람은 누구입니까?",
+      "q2": "한 주 묵상에서 가장 깊이 남은 한 문장을, 일상에서 어떻게 살아내시겠습니까?",
+      "prayer": "예수님, 같은 은혜 위에 선 가족임을 잊지 않게 하소서.\n겸손하게, 담대하게, 따뜻하게 살아가게 하소서."
+    }
+  ]
+}
+</script>
+<script>
+(function () {
+  'use strict';
+  var doc = document, root = doc.documentElement, win = window;
+  var $views = doc.getElementById('views'), $rh = doc.getElementById('rh'), $chip = null;
+  /* 모드 — 없음 = 시안, preview = 목사님 미리보기, build(그 밖의 값 포함) = 성도용 최종본 */
+  var MODE = root.getAttribute('data-mode') || '';
+  var DEMO = !MODE, PREVIEW = MODE === 'preview', BUILD = !DEMO && !PREVIEW;
+  var BASE_P = parseInt(root.getAttribute('data-palette'), 10);
+  if (!(BASE_P >= 1 && BASE_P <= 3)) BASE_P = 1;
+  var BASE_TITLE = doc.title;
+
+  function h(tag, a, kids) {
+    var n = doc.createElement(tag), k, v, i, c;
+    if (a) for (k in a) {
+      if (!Object.prototype.hasOwnProperty.call(a, k)) continue;
+      v = a[k];
+      if (v == null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else n.setAttribute(k, v === true ? '' : String(v));
+    }
+    if (kids != null) {
+      if (!Array.isArray(kids)) kids = [kids];
+      for (i = 0; i < kids.length; i++) {
+        c = kids[i];
+        if (c == null || c === false) continue;
+        n.appendChild(typeof c === 'string' ? doc.createTextNode(c) : c);
+      }
+    }
+    return n;
+  }
+  var IC = {
+    arrow: '<path d="M4.5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    check: '<path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" fill="none" stroke="currentColor" stroke-width="1.7"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    copy: '<rect x="8.5" y="8.5" width="11" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M15.5 8.5V4.5h-11v12h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+    print: '<path d="M7 9V3.5h10V9M7 17.5H4.5v-8h15v8H17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7 14h10v6.5H7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+    sheet: '<path d="M6 3.5h8.5L19 8v12.5H6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14.5 3.5V8H19M9 12h7M9 15h7M9 18h4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'
+  };
+  function icon(name, cls) {
+    var s = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('aria-hidden', 'true');
+    s.setAttribute('focusable', 'false');
+    if (cls) s.setAttribute('class', cls);
+    s.innerHTML = IC[name];
+    return s;
+  }
+
+  var D = null;
+  try {
+    var raw = doc.getElementById('devotion-data');
+    D = JSON.parse(raw ? raw.textContent : '');
+    if (!D || !Array.isArray(D.days) || !D.days.length) D = null;
+  } catch (e) { D = null; }
+
+  var N = D ? D.days.length : 0, WEEK = N + 1;
+
+  function readHash() {
+    var q = {};
+    String(win.location.hash || '').replace(/^#/, '').split('&').forEach(function (kv) {
+      var i = kv.indexOf('=');
+      if (i < 1) return;
+      var v = kv.slice(i + 1);
+      try { v = decodeURIComponent(v); } catch (e) {}
+      q[kv.slice(0, i)] = v;
+    });
+    var p = BUILD ? BASE_P : parseInt(q.p, 10); if (!(p >= 1 && p <= 3)) p = BASE_P;
+    var d = parseInt(q.d, 10); if (!(d >= 0 && d <= WEEK)) d = 0;
+    return { p: p, d: d, s: DEMO ? String(q.s || '') : '' };
+  }
+
+  /* 시안 색 칩 */
+  var isTop = true;
+  try { isTop = win.top === win.self; } catch (e) { isTop = false; }
+  var PAL = ['백합화', '성막', '광야'];
+  function setPalette(p) {
+    root.setAttribute('data-palette', String(p));
+    if (!$chip) return;
+    var bs = $chip.querySelectorAll('button[data-p]');
+    for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', String(+bs[i].getAttribute('data-p') === p));
+  }
+  function setHashP(p) {
+    var cur = String(win.location.hash || '').replace(/^#/, '');
+    var parts = cur ? cur.split('&').filter(function (kv) { return kv && kv.indexOf('p=') !== 0; }) : [];
+    parts.unshift('p=' + p);
+    var hs = '#' + parts.join('&');
+    try { win.history.replaceState(null, '', hs); onHashRef(); }
+    catch (e) { win.location.hash = hs; }
+  }
+  var onHashRef = function () { setPalette(readHash().p); };
+  if (DEMO && isTop) {
+    $chip = h('div', { 'class': 'chip', role: 'group', 'aria-label': '시안 색 바꾸기' }, h('span', { text: '시안 · 색' }));
+    [1, 2, 3].forEach(function (p) {
+      $chip.appendChild(h('button', { type: 'button', 'data-p': p, 'aria-pressed': 'false', 'aria-label': '색 ' + p + ' ' + PAL[p - 1] }, h('span', { text: String(p) })));
+    });
+    $chip.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-p]') : null;
+      if (b) setHashP(+b.getAttribute('data-p'));
+    });
+    doc.body.appendChild($chip);
+  }
+
+  if (!D) {
+    setPalette(readHash().p);
+    $views.appendChild(h('p', { 'class': 'fail', role: 'alert', text: '내용을 불러오지 못했습니다' }));
+    win.addEventListener('hashchange', function () { onHashRef(); });
+    return;
+  }
+
+  /* ---------- 도우미 ---------- */
+  var days = D.days;
+  function s(x) { return x == null ? '' : String(x); }
+  function trim(x) { return s(x).replace(/^\s+|\s+$/g, ''); }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  var WDF = { '월': '월요일', '화': '화요일', '수': '수요일', '목': '목요일', '금': '금요일', '토': '토요일', '일': '주일' };
+  function wdf(w) { w = s(w); return WDF[w] || w; }
+  var NN = N === 5 ? '다섯 날' : N + '일';
+  var BRAND = N + '일 묵상 노트';
+
+  /* ---------- 저장 ---------- */
+  /* 저장 열쇠는 여기서만 만든다 — 설교(data-doc)마다 따로, 없으면 dv-notes- */
+  var DOC = String(root.getAttribute('data-doc') || '').replace(/[^0-9A-Za-z]/g, '');
+  var KEY_PREFIX = 'dv-notes-' + (DOC ? DOC + '-' : '');
+  function skey(name) { return KEY_PREFIX + name; }
+  var KEY = skey('answers');
+  var store = (function () {
+    var ls = null, ok = false;
+    try { ls = win.localStorage; ls.setItem(skey('probe'), '1'); ls.removeItem(skey('probe')); ok = true; } catch (e) { ok = false; }
+    return {
+      ok: ok,
+      get: function (k) { if (!ok) return null; try { return ls.getItem(k); } catch (e) { return null; } },
+      set: function (k, v) { if (!ok) return false; try { ls.setItem(k, v); return true; } catch (e) { return false; } }
+    };
+  })();
+  var real = {};
+  try { var got = JSON.parse(store.get(KEY) || '{}'); if (got && typeof got === 'object') real = got; } catch (e) { real = {}; }
+  var sample = null, saveOk = store.ok;
+  /* 예시 답 — 시안 모드(s=filled)에서만 쓴다. 성도용·미리보기에서는 만들지 않는다 */
+  var SAMPLE_WORD = '\uACAC\uBCF8';
+  var SAMPLES = [
+    ['연락이 뜸해진 친구 한 사람이 떠오릅니다.', '오늘은 그 사람을 판단하기보다 기억해 보겠습니다.', '이번 주에 먼저 안부를 묻겠습니다.'],
+    ['미뤄 둔 사과 한 가지가 있습니다.', '조금 더 가벼운 마음으로 꺼내 놓겠습니다.', '오늘 저녁에 정직하게 기도하겠습니다.'],
+    ['말을 아끼는 일입니다.', '도와 달라고 먼저 구하게 됩니다.', '자신 있는 일도 한 번 더 살피겠습니다.'],
+    ['바빠서 예배를 자주 놓치던 한 해가 떠오릅니다.', '짧은 문자로 이 구절을 보내 보겠습니다.', '흔들리는 날에도 말씀을 펴겠습니다.'],
+    ['이번에 새로 온 이웃입니다.', '식사 자리에서 이 문장을 나누겠습니다.', '먼저 인사하고 이름을 기억하겠습니다.']
+  ];
+  function ans(i) {
+    var src = sample || real, a = src[i];
+    if (!a || typeof a !== 'object') a = src[i] = { q1: '', q2: '', vow: '' };
+    return a;
+  }
+  function written(i) { var a = ans(i); return !!(trim(a.q1) || trim(a.q2) || trim(a.vow)); }
+
+  /* ---------- 화면 만들기 ---------- */
+  var views = [], F = {}, memos = {}, W = {};
+  var rhBtns = [], tocRows = [], tocTags = [], progBits = [], progNum = null;
+
+  function buildRH() {
+    var list = h('div', { 'class': 'rh-nav' });
+    var home = h('button', { type: 'button', 'class': 'rh-btn rh-home', 'data-go': 0, 'aria-label': '표지와 차례' }, '차례');
+    rhBtns.push(home); list.appendChild(home);
+    for (var i = 1; i <= N; i++) {
+      var b = h('button', { type: 'button', 'class': 'rh-btn rh-pip', 'data-go': i, 'data-i': i, 'aria-label': wdf(days[i - 1].weekday) + ' · ' + s(days[i - 1].label) }, pad2(i));
+      rhBtns.push(b); list.appendChild(b);
+    }
+    var wk = h('button', { type: 'button', 'class': 'rh-btn rh-wk', 'data-go': WEEK, 'aria-label': '나의 한 주' }, '한 주');
+    rhBtns.push(wk); list.appendChild(wk);
+    $rh.appendChild(h('div', { 'class': 'rh-in' }, [
+      h('div', { 'class': 'rh-brand' }, [h('b', { text: '묵상 노트' }), h('span', { text: s(D.series) + ' · ' + s(D.sermon_title) })]),
+      list
+    ]));
+  }
+
+  function buildCover() {
+    var toc = h('ol', { 'class': 'toc' });
+    days.forEach(function (d, j) {
+      var i = j + 1;
+      var tag = h('span', { 'class': 'toc-s', hidden: true }, [icon('check'), '적음']);
+      var row = h('button', { type: 'button', 'class': 'toc-row', 'data-go': i, 'data-i': i }, [
+        h('span', { 'class': 'toc-n', 'aria-hidden': 'true', text: pad2(i) }),
+        h('span', { 'class': 'toc-b' }, [
+          h('span', { 'class': 'toc-l' }, [s(d.label), tag]),
+          h('span', { 'class': 'toc-m', text: wdf(d.weekday) + ' · ' + s(d.cite_short) })
+        ]),
+        icon('arrow', 'toc-a')
+      ]);
+      tocRows.push(row); tocTags.push(tag);
+      toc.appendChild(h('li', null, row));
+    });
+    progNum = h('b', { text: '0' });
+    var bar = h('span', { 'class': 'prog-bar', 'aria-hidden': 'true' });
+    for (var i = 1; i <= N; i++) { var bit = h('i', { 'data-i': i }); progBits.push(bit); bar.appendChild(bit); }
+    var first = days[0].weekday, last = days[N - 1].weekday;
+    return h('section', { 'class': 'view cover', id: 'v0', 'aria-labelledby': 'cv-t' }, h('div', { 'class': 'sheet cv' }, [
+      h('header', { 'class': 'mast' }, h('div', { 'class': 'mast-row' }, [
+        h('p', { 'class': 'mast-name', text: '묵상 노트' }),
+        h('p', { 'class': 'mast-meta', text: N + '일 묵상 · ' + s(first) + '—' + s(last) })
+      ])),
+      h('div', { 'class': 'cv-grid' }, [
+        h('div', { 'class': 'cv-hero' }, [
+          h('p', { 'class': 'k', text: s(D.series) }),
+          h('h1', { 'class': 'cv-t' + ((s(D.cover_line1) + s(D.cover_line2)).replace(/\s/g, '').length > 17 ? ' is-long' : ''), id: 'cv-t', tabindex: '-1' }, [h('span', { 'class': 'l1', text: s(D.cover_line1) }), h('span', { 'class': 'l2', text: s(D.cover_line2) })]),
+          h('p', { 'class': 'cv-ser' }, [h('span', { 'class': 's1', text: '주일 말씀' }), h('span', { 'class': 's2', text: '「' + s(D.sermon_title) + '」' })]),
+          D.cover_intro ? h('p', { 'class': 'cv-intro', text: s(D.cover_intro) }) : null
+        ]),
+        h('div', { 'class': 'cv-side' }, [
+          h('div', { 'class': 'toc-h' }, [h('h2', { text: '차례' }), h('p', { 'class': 'prog' }, [h('span', null, ['적은 날 ', progNum, '/' + N]), bar])]),
+          toc,
+          h('div', { 'class': 'cv-act' }, h('button', { type: 'button', 'class': 'btn btn-solid btn-wide', 'data-go': WEEK, 'aria-label': '나의 한 주 — ' + NN + ' 모아 보기' }, [icon('sheet'), '나의 한 주 · ' + NN + ' 모아 보기'])),
+          D.cover_guide ? h('p', { 'class': 'cv-guide', text: s(D.cover_guide) }) : null
+        ])
+      ])
+    ]));
+  }
+
+  function buildScripture(i, d) {
+    var S = s(d.scripture);
+    var P = Array.isArray(d.phrases) && d.phrases.length ? d.phrases.map(s) : [S];
+    if (P.join(' ') !== S) P = [S];
+    var FW = Array.isArray(d.focus_words) ? d.focus_words : [], R = [];
+    FW.forEach(function (f, k) {
+      var w = f && s(f.word);
+      if (!w) return;
+      var at = S.indexOf(w);
+      if (at < 0) return;
+      var e = at + w.length;
+      for (var j = 0; j < R.length; j++) if (at < R[j].e && e > R[j].s) return;
+      R.push({ s: at, e: e, k: k });
+    });
+    var lines = h('p', { 'class': 'vl' }), btns = [], pos = 0;
+    P.forEach(function (p, pi) {
+      var a0 = pos, a1 = pos + p.length, cuts = [a0, a1];
+      pos = a1 + 1;
+      R.forEach(function (r) {
+        if (r.s > a0 && r.s < a1) cuts.push(r.s);
+        if (r.e > a0 && r.e < a1) cuts.push(r.e);
+      });
+      cuts.sort(function (x, y) { return x - y; });
+      var line = h('span', { 'class': 'ph' });
+      for (var c = 0; c < cuts.length - 1; c++) {
+        var x = cuts[c], y = cuts[c + 1];
+        if (x >= y) continue;
+        var txt = S.slice(x, y), hit = null;
+        for (var j = 0; j < R.length; j++) if (R[j].s <= x && R[j].e >= y) { hit = R[j]; break; }
+        if (hit) {
+          var b = h('span', { 'class': 'fw', role: 'button', tabindex: '0', 'data-i': i, 'data-k': hit.k, 'aria-expanded': 'false', 'aria-controls': 'memo' + i, 'aria-describedby': 'fw-desc', text: txt });
+          btns.push(b); line.appendChild(b);
+        } else line.appendChild(doc.createTextNode(txt));
+      }
+      if (pi < P.length - 1) line.appendChild(doc.createTextNode(' '));
+      lines.appendChild(line);
+    });
+    var col = null;
+    if (btns.length) {
+      var mw = h('p', { 'class': 'memo-w' }), mt = h('p', { 'class': 'memo-t' });
+      var box = h('div', { 'class': 'memo', id: 'memo' + i, hidden: true }, [
+        h('p', { 'class': 'memo-k', text: '말씀 메모' }), mw, mt,
+        h('button', { type: 'button', 'class': 'memo-x', 'data-i': i, 'aria-label': '말씀 메모 닫기' }, icon('close'))
+      ]);
+      var hint = h('p', { 'class': 'memo-hint' }, [h('i', { 'aria-hidden': 'true' }), '밑줄 친 말을 누르면 말씀 메모가 열립니다.']);
+      col = h('div', { 'class': 'memo-col', 'aria-live': 'polite' }, [hint, box]);
+      memos[i] = { box: box, w: mw, t: mt, hint: hint, col: col, btns: btns, k: -1, anchor: null };
+    }
+    return h('section', { 'class': 'sec scr' + (btns.length ? '' : ' no-memo'), id: 'd' + i + '-scripture', 'aria-label': '오늘의 말씀' }, [
+      h('h2', { 'class': 'sh', text: '오늘의 말씀' }),
+      h('div', { 'class': 'sb' }, [
+        h('blockquote', { 'class': 'verse' }, [lines, h('p', { 'class': 'cite', text: s(d.scripture_cite) })]),
+        col
+      ])
+    ]);
+  }
+
+  function buildNotebook(i, d) {
+    var f = F[i] = { st: {}, pm: {} };
+    function qa(key, num, q) {
+      var id = 'd' + i + '-' + key;
+      var ta = h('textarea', { 'class': 'ans', id: id, rows: '1', 'data-i': i, 'data-f': key, placeholder: '여기에 적어 보세요.', 'aria-describedby': 'pv' + i });
+      var st = h('p', { 'class': 'st', 'aria-live': 'polite' });
+      var pm = h('div', { 'class': 'pm', 'aria-hidden': 'true' });
+      f[key] = ta; f.st[key] = st; f.pm[key] = pm;
+      return h('div', { 'class': 'qa' }, [
+        h('label', { 'class': 'q', 'for': id }, [h('span', { 'class': 'qn', 'aria-hidden': 'true', text: String(num) }), h('span', { text: q })]),
+        ta, pm, st
+      ]);
+    }
+    var vid = 'd' + i + '-vow';
+    var vin = h('textarea', { 'class': 'vow-i', id: vid, rows: '1', maxlength: '80', autocomplete: 'off', enterkeyhint: 'done', 'data-i': i, 'data-f': 'vow', placeholder: '한 줄로 적어 보세요.', 'aria-describedby': 'pv' + i });
+    var vst = h('p', { 'class': 'st', 'aria-live': 'polite' }), vpm = h('div', { 'class': 'pm', 'aria-hidden': 'true' });
+    f.vow = vin; f.st.vow = vst; f.pm.vow = vpm;
+    return h('section', { 'class': 'nb', id: 'd' + i + '-notebook', 'aria-labelledby': 'nbh' + i }, h('div', { 'class': 'nb-in' }, [
+      h('div', { 'class': 'nb-top' }, [h('h2', { 'class': 'k', text: '나의 묵상' }), h('span', { 'class': 'nb-day', text: pad2(i) + ' · ' + wdf(d.weekday) })]),
+      d.app_headline ? h('h3', { 'class': 'nb-h', id: 'nbh' + i, text: s(d.app_headline) }) : null,
+      d.q1 ? qa('q1', 1, s(d.q1)) : null,
+      d.q2 ? qa('q2', 2, s(d.q2)) : null,
+      h('div', { 'class': 'vow' }, [h('label', { 'class': 'k vow-l', 'for': vid, text: '오늘의 한 줄 다짐' }), vin, vpm, vst]),
+      h('p', { 'class': 'privacy', id: 'pv' + i }, [icon('lock'), '적은 내용은 이 기기에만 저장됩니다. 다른 사람에게 보내지지 않습니다.'])
+    ]));
+  }
+
+  function nextBtn(i) {
+    var nd = days[i];
+    if (nd) return h('button', { type: 'button', 'class': 'nx', 'data-go': i + 1, 'data-i': i + 1, 'aria-label': '다음 날 — ' + wdf(nd.weekday) + ' · ' + s(nd.label) }, [
+      h('span', { 'class': 'nx-n', 'aria-hidden': 'true', text: pad2(i + 1) }),
+      h('span', null, [h('span', { 'class': 'nx-l', text: s(nd.label) }), h('span', { 'class': 'nx-m', text: wdf(nd.weekday) + ' · ' + s(nd.cite_short) })]),
+      icon('arrow', 'nx-a')
+    ]);
+    return h('button', { type: 'button', 'class': 'nx', 'data-go': WEEK, 'aria-label': '나의 한 주 — ' + NN + ' 모아 보기' }, [
+      icon('sheet', 'nx-ic'),
+      h('span', null, [h('span', { 'class': 'nx-l', text: '나의 한 주' }), h('span', { 'class': 'nx-m', text: NN + '을 한 장으로 모아, 소그룹과 나눌 수 있습니다.' })]),
+      icon('arrow', 'nx-a')
+    ]);
+  }
+
+  function buildDay(i) {
+    var d = days[i - 1];
+    var prayer = s(d.prayer).split('\n').filter(function (l) { return trim(l); }).map(function (l) { return h('span', { text: l }); });
+    return h('section', { 'class': 'view day', id: 'v' + i, 'data-i': i, 'aria-labelledby': 't' + i }, h('div', { 'class': 'sheet' }, h('div', { 'class': 'dgrid' }, [
+      h('header', { 'class': 'dh' }, [
+        h('span', { 'class': 'dh-n', 'aria-hidden': 'true', text: pad2(i) }),
+        h('p', { 'class': 'dh-k' }, [h('span', { 'class': 'dh-wd', text: wdf(d.weekday) }), h('span', { 'class': 'k dh-lb', text: s(d.label) })]),
+        h('h1', { 'class': 'dh-t', id: 't' + i, tabindex: '-1' }, [h('span', { text: s(d.title_line1) }), h('span', { text: s(d.title_line2) })]),
+        d.subhead ? h('p', { 'class': 'dh-sub', text: s(d.subhead) }) : null
+      ]),
+      buildScripture(i, d),
+      d.sermon_quote ? h('section', { 'class': 'sec ser', id: 'd' + i + '-sermon' }, [
+        h('h2', { 'class': 'sh', text: '주일 말씀 중에서' }),
+        h('div', { 'class': 'sb' }, h('figure', { 'class': 'pull' }, [
+          h('span', { 'class': 'pull-m', 'aria-hidden': 'true', text: '“' }),
+          h('blockquote', { 'class': 'pull-t', text: s(d.sermon_quote) }),
+          h('figcaption', { 'class': 'pull-f', text: s(D.series) + ' · ' + s(D.sermon_title) })
+        ]))
+      ]) : null,
+      h('section', { 'class': 'sec med' }, [
+        h('h2', { 'class': 'sh', text: '묵상' }),
+        h('div', { 'class': 'sb' }, [
+          (d.key1 || d.key2) ? h('p', { 'class': 'key' }, [h('span', { text: s(d.key1) }), h('span', { text: s(d.key2) })]) : null,
+          d.med_p1 ? h('p', { 'class': 'mp', text: s(d.med_p1) }) : null,
+          d.med_p2 ? h('p', { 'class': 'mp', text: s(d.med_p2) }) : null
+        ])
+      ]),
+      buildNotebook(i, d),
+      h('section', { 'class': 'sec pr' }, [
+        h('h2', { 'class': 'sh', text: '기도' }),
+        h('div', { 'class': 'sb' }, [h('p', { 'class': 'pr-t' }, prayer), h('p', { 'class': 'amen', text: '아멘.' })])
+      ]),
+      h('nav', { 'class': 'sec nx-w', 'aria-label': i < N ? '다음 날' : '나의 한 주' }, [
+        h('h2', { 'class': 'sh', text: i < N ? '다음 날' : '한 주 정리' }),
+        h('div', { 'class': 'sb' }, nextBtn(i))
+      ])
+    ])));
+  }
+
+  function buildWeek() {
+    W.list = h('ol', { 'class': 'wk-list' });
+    W.empty = h('div', { 'class': 'wk-empty', hidden: true }, [
+      h('p', { text: '아직 적은 내용이 없습니다. 하루 지면에서 적어 보세요.' }),
+      h('button', { type: 'button', 'class': 'btn', 'data-go': 1, 'data-i': 1, 'aria-label': wdf(days[0].weekday) + ' 지면으로 가기' }, [wdf(days[0].weekday) + ' 지면으로 가기', icon('arrow')])
+    ]);
+    W.msg = h('p', { 'class': 'wk-msg', 'aria-live': 'polite' });
+    W.fb = h('textarea', { 'class': 'wk-fb', readonly: true, 'aria-label': '복사할 글', hidden: true });
+    W.act = h('div', { 'class': 'wk-act' }, [
+      h('p', { 'class': 'wk-help', text: '복사해서 소그룹 단톡방에 붙여 넣거나, 인쇄해서 나눔 시간에 가져가 보세요.' }),
+      h('button', { type: 'button', 'class': 'btn btn-solid', 'data-act': 'copy', 'aria-label': '나의 한 주 복사하기' }, [icon('copy'), '복사하기']),
+      h('button', { type: 'button', 'class': 'btn', 'data-act': 'print', 'aria-label': '나의 한 주 인쇄하거나 PDF로 저장하기' }, [icon('print'), '인쇄·PDF로 저장']),
+      W.msg, W.fb
+    ]);
+    return h('section', { 'class': 'view week wk', id: 'v' + WEEK, 'aria-labelledby': 'wk-t' }, h('div', { 'class': 'sheet' }, [
+      h('header', { 'class': 'wk-head' }, [
+        h('p', { 'class': 'k', text: s(D.series) + ' · ' + s(D.sermon_title) }),
+        h('h1', { 'class': 'wk-t', id: 'wk-t', tabindex: '-1', text: '나의 한 주' }),
+        D.week_quote ? h('figure', { 'class': 'pull wk-q' }, [
+          h('span', { 'class': 'pull-m', 'aria-hidden': 'true', text: '“' }),
+          h('blockquote', { 'class': 'pull-t', text: s(D.week_quote) }),
+          h('figcaption', { 'class': 'pull-f', text: '주일 말씀 중에서' })
+        ]) : null
+      ]),
+      W.empty, W.list, W.act
+    ]));
+  }
+
+  function renderWeek() {
+    var any = false;
+    W.list.textContent = '';
+    days.forEach(function (d, j) {
+      var i = j + 1, a = ans(i), has = written(i), body = [];
+      if (has) any = true;
+      if (trim(a.vow)) body.push(h('p', { 'class': 'wk-vow' }, [h('span', { 'class': 'wk-lab', text: '다짐' }), trim(a.vow)]));
+      [['q1', d.q1], ['q2', d.q2]].forEach(function (p) {
+        if (!trim(a[p[0]])) return;
+        body.push(h('div', { 'class': 'wk-qa' }, [h('p', { 'class': 'wk-qq', text: s(p[1]) }), h('p', { 'class': 'wk-a', text: trim(a[p[0]]) })]));
+      });
+      if (!has) body.push(h('p', { 'class': 'wk-none', text: '이 날은 아직 적지 않았습니다.' }));
+      body.push(h('button', { type: 'button', 'class': 'wk-go', 'data-go': i, 'aria-label': wdf(d.weekday) + ' 지면' + (has ? ' 보기' : '에서 적기') }, [has ? '이 날 지면 보기' : '적으러 가기', icon('arrow')]));
+      W.list.appendChild(h('li', { 'class': 'wk-row', 'data-i': i }, [
+        h('div', { 'class': 'wk-meta' }, [
+          h('span', { 'class': 'wk-n', 'aria-hidden': 'true', text: pad2(i) }),
+          h('span', { 'class': 'wk-wd', text: wdf(d.weekday) }),
+          h('span', { 'class': 'wk-c', text: s(d.cite_short) }),
+          d.one_word ? h('span', { 'class': 'wk-w', text: s(d.one_word) }) : null
+        ]),
+        h('div', { 'class': 'wk-body' }, body)
+      ]));
+    });
+    W.empty.hidden = any; W.list.hidden = !any; W.act.hidden = !any;
+    W.msg.textContent = ''; W.fb.hidden = true;
+  }
+
+  /* ---------- 복사 · 인쇄 ---------- */
+  function clip(t, max) {
+    var c = Array.from(trim(t).replace(/\s+/g, ' '));
+    return c.length > max ? c.slice(0, max - 1).join('').replace(/\s+$/, '') + '…' : c.join('');
+  }
+  function shareText() {
+    var head = (s(D.cover_line1) + ' ' + s(D.cover_line2)).replace(/\s+/g, ' ').replace(/^\s+/, '').replace(/[\s.。]+$/, '');
+    var out = ['[' + N + '일 묵상] ' + head];
+    days.forEach(function (d, j) {
+      var i = j + 1, a = ans(i);
+      if (!written(i)) return;
+      out.push('');
+      out.push(s(d.weekday) + ' · ' + s(d.cite_short) + (trim(a.vow) ? ' · ' + clip(a.vow, 80) : ''));
+      if (trim(a.q1)) out.push('① ' + clip(a.q1, 90));
+      if (trim(a.q2)) out.push('② ' + clip(a.q2, 90));
+    });
+    return out.join('\n');
+  }
+  function doCopy() {
+    var t = shareText();
+    function done(ok) {
+      if (ok) {
+        W.fb.hidden = true;
+        W.msg.textContent = '복사했습니다. 단톡방에 붙여 넣어 보세요.';
+      } else {
+        W.fb.value = t; W.fb.hidden = false;
+        W.msg.textContent = '자동 복사가 되지 않았습니다. 아래 글을 길게 눌러 복사해 주세요.';
+        try { W.fb.focus(); W.fb.select(); } catch (e) {}
+      }
+    }
+    function legacy() {
+      var ta = h('textarea', { 'class': 'cp-tmp', readonly: true, 'aria-hidden': 'true', tabindex: '-1' });
+      ta.value = t;
+      doc.body.appendChild(ta);
+      var ok = false;
+      try { ta.focus(); ta.select(); ta.setSelectionRange(0, t.length); ok = doc.execCommand('copy'); } catch (e) { ok = false; }
+      doc.body.removeChild(ta);
+      return ok;
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(t).then(function () { done(true); }, function () { done(legacy()); });
+        return;
+      }
+    } catch (e) {}
+    done(legacy());
+  }
+
+  /* ---------- 쓰는 칸 ---------- */
+  function autosize(t) {
+    if (!t || !t.getClientRects().length) return;
+    t.style.height = 'auto';
+    t.style.height = (t.scrollHeight + (t.offsetHeight - t.clientHeight)) + 'px';
+  }
+  function sizeDay(i) { var f = F[i]; if (!f) return; autosize(f.q1); autosize(f.q2); autosize(f.vow); }
+  function mirror(i, k) {
+    var pm = F[i] && F[i].pm[k];
+    if (!pm) return;
+    var v = trim(ans(i)[k]);
+    pm.textContent = '';
+    if (v) pm.textContent = v;
+    else for (var n = 0; n < (k === 'vow' ? 1 : 3); n++) pm.appendChild(h('span', { 'class': 'pm-l' }));
+  }
+  function stText() {
+    if (sample) return SAMPLE_WORD + ' 답 · 저장하지 않습니다';
+    return saveOk ? '저장됨 · 이 기기에만' : '이 화면에만 보관 중 · 창을 닫으면 사라집니다';
+  }
+  function showSt(el, pulse) {
+    if (!el) return;
+    var t = stText();
+    if (el.getAttribute('data-t') !== t) {
+      el.textContent = '';
+      el.appendChild(icon('check'));
+      el.appendChild(doc.createTextNode(t));
+      el.setAttribute('data-t', t);
+    }
+    el.classList.add('show');
+    if (pulse) { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
+  }
+  function fillFields() {
+    for (var i = 1; i <= N; i++) {
+      var a = ans(i), f = F[i];
+      ['q1', 'q2', 'vow'].forEach(function (k) {
+        if (!f[k]) return;
+        f[k].value = s(a[k]);
+        mirror(i, k);
+        if (trim(a[k])) showSt(f.st[k], false); else f.st[k].classList.remove('show');
+      });
+    }
+  }
+  function enableSample() {
+    if (!DEMO) return;
+    var tag = '(' + SAMPLE_WORD + ') ';
+    sample = {};
+    for (var i = 1; i <= N; i++) {
+      var x = SAMPLES[(i - 1) % SAMPLES.length];
+      sample[i] = { q1: tag + x[0], q2: tag + x[1], vow: tag + x[2] };
+    }
+    fillFields();
+  }
+  var saveT = 0, saveEl = null;
+  function flush() {
+    if (!saveT) return;
+    clearTimeout(saveT); saveT = 0;
+    if (!sample) saveOk = store.set(KEY, JSON.stringify(real));
+    showSt(saveEl, true);
+  }
+  doc.addEventListener('input', function (e) {
+    var t = e.target;
+    if (!t || !t.getAttribute) return;
+    var k = t.getAttribute('data-f'), i = +t.getAttribute('data-i');
+    if (!k || !i || !F[i]) return;
+    if (k === 'vow' && /[\r\n]/.test(t.value)) t.value = t.value.replace(/[\r\n]+/g, ' ');
+    ans(i)[k] = t.value;
+    if (t.tagName === 'TEXTAREA') autosize(t);
+    mirror(i, k);
+    refreshProgress();
+    clearTimeout(saveT);
+    saveEl = F[i].st[k];
+    saveT = setTimeout(flush, 400);
+  });
+  win.addEventListener('pagehide', flush);
+  doc.addEventListener('visibilitychange', function () { if (doc.visibilityState === 'hidden') flush(); });
+
+  function refreshProgress() {
+    var c = 0;
+    for (var i = 1; i <= N; i++) {
+      var w = written(i), d = days[i - 1];
+      if (w) c++;
+      tocTags[i - 1].hidden = !w;
+      tocRows[i - 1].setAttribute('aria-label', pad2(i) + ' ' + wdf(d.weekday) + ' · ' + s(d.label) + ' · ' + s(d.cite_short) + (w ? ' · 적음' : ''));
+      progBits[i - 1].classList.toggle('on', w);
+      rhBtns[i].classList.toggle('is-done', w);
+    }
+    progNum.textContent = String(c);
+  }
+
+  /* ---------- 말씀 메모 ---------- */
+  var wideMQ = win.matchMedia ? win.matchMedia('(min-width: 1180px)') : null;
+  function placeMemo(i) {
+    var M = memos[i];
+    if (!M || M.k < 0) return;
+    if (wideMQ && wideMQ.matches && M.anchor && M.anchor.getClientRects().length) {
+      M.box.style.marginTop = '0px';
+      var top = M.anchor.getBoundingClientRect().top - M.col.getBoundingClientRect().top - 4;
+      M.box.style.marginTop = Math.max(0, Math.round(top)) + 'px';
+    } else M.box.style.marginTop = '';
+  }
+  function openMemo(i, k, anchor) {
+    var M = memos[i], fw = days[i - 1].focus_words && days[i - 1].focus_words[k];
+    if (!M || !fw) return;
+    M.w.textContent = s(fw.word);
+    M.t.textContent = s(fw.note);
+    M.box.hidden = false;
+    if (M.hint) M.hint.hidden = true;
+    M.k = k;
+    M.anchor = anchor || M.btns.filter(function (b) { return +b.getAttribute('data-k') === k; })[0] || null;
+    M.btns.forEach(function (b) {
+      var on = +b.getAttribute('data-k') === k;
+      b.setAttribute('aria-expanded', on ? 'true' : 'false');
+      b.classList.toggle('on', on);
+    });
+    placeMemo(i);
+  }
+  function closeMemo(i, refocus) {
+    var M = memos[i];
+    if (!M || M.k < 0) return false;
+    var a = M.anchor;
+    M.box.hidden = true; M.box.style.marginTop = '';
+    if (M.hint) M.hint.hidden = false;
+    M.k = -1; M.anchor = null;
+    M.btns.forEach(function (b) { b.setAttribute('aria-expanded', 'false'); b.classList.remove('on'); });
+    if (refocus && a) { try { a.focus(); } catch (e) {} }
+    return true;
+  }
+  function toggleMemo(b) {
+    var i = +b.getAttribute('data-i'), k = +b.getAttribute('data-k'), M = memos[i];
+    if (!M) return;
+    if (M.k === k) closeMemo(i, false); else openMemo(i, k, b);
+  }
+  function firstK(i) {
+    var M = memos[i];
+    if (!M || !M.btns.length) return -1;
+    for (var j = 0; j < M.btns.length; j++) if (+M.btns[j].getAttribute('data-k') === 0) return 0;
+    return +M.btns[0].getAttribute('data-k');
+  }
+
+  /* ---------- 지면 넘기기 ---------- */
+  var cur = { p: 0, d: -1, s: null }, booted = false, userNav = false, pendingEl = null;
+  function viewTitle() {
+    if (cur.d === 0) return BASE_TITLE || (s(D.cover_line1) + ' ' + s(D.cover_line2) + ' — ' + BRAND);
+    if (cur.d === WEEK) return '나의 한 주 — ' + BRAND;
+    var d = days[cur.d - 1];
+    return pad2(cur.d) + ' ' + wdf(d.weekday) + ' · ' + s(d.label) + ' — ' + BRAND;
+  }
+  function scrollToEl(el) {
+    if (!el || !el.getClientRects().length) return;
+    var y = el.getBoundingClientRect().top + (win.pageYOffset || root.scrollTop) - 14;
+    win.scrollTo(0, Math.max(0, Math.round(y)));
+  }
+  function applyView() {
+    var tk = cur.s ? cur.s.split(/[,+\s]+/) : [];
+    if (DEMO && tk.indexOf('filled') >= 0 && !sample) enableSample();
+    for (var v = 0; v < views.length; v++) views[v].hidden = v !== cur.d;
+    var kind = cur.d === 0 ? 'cover' : cur.d === WEEK ? 'week' : 'day';
+    root.setAttribute('data-view', kind);
+    $rh.hidden = kind === 'cover';
+    rhBtns.forEach(function (b) {
+      if (+b.getAttribute('data-go') === cur.d) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    for (var i = 1; i <= N; i++) closeMemo(i, false);
+    if (kind === 'week') renderWeek();
+    refreshProgress();
+    if (kind === 'day') sizeDay(cur.d);
+    doc.title = viewTitle();
+    pendingEl = null;
+    if (kind === 'day') {
+      if (tk.indexOf('memo') >= 0) openMemo(cur.d, firstK(cur.d), null);
+      var tg = tk.indexOf('3') >= 0 ? 'notebook' : tk.indexOf('2') >= 0 ? 'sermon' : (tk.indexOf('1') >= 0 || tk.indexOf('memo') >= 0) ? 'scripture' : '';
+      if (tg) pendingEl = doc.getElementById('d' + cur.d + '-' + tg);
+    }
+    win.scrollTo(0, 0);
+    if (pendingEl) scrollToEl(pendingEl);
+    if (userNav) {
+      var hd = views[cur.d].querySelector('h1');
+      if (hd) { try { hd.focus({ preventScroll: true }); } catch (e) {} }
+    }
+    userNav = false;
+    booted = true;
+  }
+  function onHash() {
+    var n = readHash();
+    setPalette(n.p);
+    var only = booted && n.d === cur.d && n.s === cur.s;
+    cur.p = n.p;
+    if (only) return;
+    cur.d = n.d; cur.s = n.s;
+    applyView();
+  }
+  onHashRef = onHash;
+  function go(d) {
+    if (!(d >= 0 && d <= WEEK)) return;
+    flush();
+    userNav = true;
+    var hs = BUILD ? '#d=' + d : '#p=' + cur.p + '&d=' + d;
+    if (win.location.hash === hs) { cur.d = d; cur.s = ''; applyView(); }
+    else win.location.hash = hs;
+  }
+
+  /* ---------- 이벤트 ---------- */
+  doc.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var g = t.closest('[data-go]');
+    if (g) { e.preventDefault(); go(parseInt(g.getAttribute('data-go'), 10)); return; }
+    var f = t.closest('.fw');
+    if (f) { toggleMemo(f); return; }
+    var x = t.closest('.memo-x');
+    if (x) { closeMemo(+x.getAttribute('data-i'), true); return; }
+    var a = t.closest('[data-act]');
+    if (a) {
+      var act = a.getAttribute('data-act');
+      if (act === 'copy') doCopy();
+      else if (act === 'print') { flush(); try { win.print(); } catch (er) {} }
+    }
+  });
+  doc.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (e.key === 'Enter' && t && t.classList && t.classList.contains('vow-i')) {
+      if (!e.isComposing && e.keyCode !== 229) { e.preventDefault(); try { t.blur(); } catch (er) {} }
+      return;
+    }
+    if (t && t.classList && t.classList.contains('fw') && (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar')) {
+      e.preventDefault(); toggleMemo(t); return;
+    }
+    if (e.key === 'Escape') {
+      if (cur.d >= 1 && cur.d <= N && closeMemo(cur.d, true)) e.preventDefault();
+      return;
+    }
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    var nd = cur.d + (e.key === 'ArrowRight' ? 1 : -1);
+    if (nd < 0 || nd > WEEK) return;
+    e.preventDefault();
+    go(nd);
+  });
+  var rzT = 0;
+  win.addEventListener('resize', function () {
+    clearTimeout(rzT);
+    rzT = setTimeout(function () { if (cur.d >= 1 && cur.d <= N) { sizeDay(cur.d); placeMemo(cur.d); } }, 120);
+  });
+  win.addEventListener('beforeprint', function () { flush(); if (cur.d === WEEK) renderWeek(); });
+  ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(function (ev) {
+    win.addEventListener(ev, function () { pendingEl = null; }, { passive: true });
+  });
+  function settle() {
+    if (cur.d >= 1 && cur.d <= N) { sizeDay(cur.d); placeMemo(cur.d); }
+    if (pendingEl) scrollToEl(pendingEl);
+  }
+
+  /* ---------- 시작 ---------- */
+  buildRH();
+  views.push(buildCover());
+  for (var i = 1; i <= N; i++) views.push(buildDay(i));
+  views.push(buildWeek());
+  views.forEach(function (v) { v.hidden = true; $views.appendChild(v); });
+  fillFields();
+  onHash();
+  win.addEventListener('hashchange', onHash);
+  if (doc.fonts) {
+    if (doc.fonts.ready) doc.fonts.ready.then(settle, function () {});
+    if (doc.fonts.addEventListener) doc.fonts.addEventListener('loadingdone', settle);
+  }
+  win.addEventListener('load', settle);
+  setTimeout(settle, 700);
+})();
+</script>
+</body>
+</html>

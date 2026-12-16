@@ -1,0 +1,1116 @@
+<!doctype html>
+<!--
+  pastor-devotion 「손으로 만지는 묵상」 — 암송 카드 본보기 (코드 memory)
+  하루를 카드 네 장(말씀·암송·묵상·기도)으로 넘기고, 구절을 가리며 외우고, 다섯 구절을 섞어 복습한다.
+  내용은 파일 끝 devotion-data 블록의 JSON 을 읽어 그린다 (빌드 도구가 그 블록, html 태그 속성, 문서 제목을 갈아 끼운다).
+  모드 — html 태그의 data-mode
+    없음·demo  시안: 색 칩, p 해시, s 보여 주기 상태 모두 동작
+    preview    목사님 미리보기: p 해시로 색 바꾸기와 d 허용, s 꺼짐, 색 칩 없음
+    build      성도용 최종본: 색은 data-palette 고정(p 무시), d 날 바로가기만, s 꺼짐, 색 칩 없음
+  주소 해시 (예: #p=2&d=3)
+    p=1|2|3   색 체계 (1 감람나무 · 2 석류 · 3 무지개). p 만 바뀌면 진행 상태는 그대로 두고 색만 바꾼다
+    d=0       첫 화면: 표지 카드 + 이번 주 말씀 카드 더미 + 다섯 구절 복습 단추
+    d=1..5    월~금 (카드 네 장)      d=6  다섯 구절 복습
+    s=        demo 전용 보여 주기 상태 — 1~4 카드 번호 · 1f 말씀 카드 뒷면 · 2a 조금 가리기 · 2b 많이 가리기 ·
+              2c 다 가리기에서 낱말 두 개 열림 · 4done 도장 찍힌 모습(저장 안 함) ·
+              d=6 과 함께 1f 첫 카드 뒷면 · end 복습 마침 / d=0 과 함께 1f 표지 뒷면
+  저장 — localStorage (막혀 있으면 메모리에만). 열쇠는 skey() 한 곳에서 만든다
+    data-doc 가 있으면  dv-memory-{doc}-stamps      없으면  dv-memory-stamps-{내용 서명}
+-->
+<html lang="ko" data-palette="1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>이번 주 암송 카드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&display=swap">
+<style>
+:root{
+  --serif:"Gowun Batang","Noto Serif KR","Nanum Myeongjo",serif;
+  --sans:"Gowun Dodum",-apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
+  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .27 0 0 0 0 .2 0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --r:22px;
+}
+html[data-palette="1"]{
+  --bg:#ECEFE3;--card:#FFFDF6;--ink:#23291C;--muted:#5C6450;--accent:#55662B;--accent2:#A7B285;--line:#D7DCC8;
+  --tint:#DCE3C4;--edge:#C9CFB6;--rule:#A7B285;--sh:44,52,30;
+  --d1:var(--tint);--d2:var(--tint);--d3:var(--tint);--d4:var(--tint);--d5:var(--tint);
+  --stamp-ink:#55662B;--stamp-bg:transparent;--on-accent:#FFFDF6;
+}
+html[data-palette="2"]{
+  --bg:#F7EAE7;--card:#FFFBF9;--ink:#2E1A1C;--muted:#6C5052;--accent:#A82640;--accent2:#2F5D50;--line:#EAD1CD;
+  --tint:#F3D9D4;--edge:#E2C3BE;--rule:#D98B98;--sh:70,30,34;
+  --d1:var(--tint);--d2:var(--tint);--d3:var(--tint);--d4:var(--tint);--d5:var(--tint);
+  --stamp-ink:#A82640;--stamp-bg:transparent;--on-accent:#FFFBF9;
+}
+html[data-palette="3"]{
+  --bg:#F2F0FA;--card:#FFFFFF;--ink:#26233A;--muted:#5D5976;--accent:#5B4BD6;--accent2:#A58BFF;--line:#E3E0F2;
+  --tint:#E6E2FA;--edge:#DAD6EE;--rule:#C8C0F4;--sh:50,44,96;
+  --d1:#FF8F85;--d2:#FFB65C;--d3:#5FCB95;--d4:#5AA9F0;--d5:#A58BFF;
+  --stamp-ink:#26233A;--stamp-bg:transparent;--on-accent:#FFFFFF;
+}
+.day-1{--band:var(--d1)}.day-2{--band:var(--d2)}.day-3{--band:var(--d3)}.day-4{--band:var(--d4)}.day-5{--band:var(--d5)}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.75;
+  word-break:keep-all;overflow-wrap:break-word;-webkit-text-size-adjust:100%;overflow-x:hidden;
+  -webkit-tap-highlight-color:transparent;transition:background-color .3s}
+button{font:inherit;color:inherit;word-break:keep-all;overflow-wrap:break-word}
+h1,h2,h3,p{margin:0}
+.serif{font-family:var(--serif)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.err{padding:48px 24px;text-align:center;font-size:19px}
+svg.i{width:1.15em;height:1.15em;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* 두꺼운 종이 카드 */
+.paper{position:relative;background-color:var(--card);background-image:var(--grain);border-radius:var(--r);
+  box-shadow:0 0 0 1px rgba(var(--sh),.06),0 3px 0 0 var(--edge),0 7px 14px -6px rgba(var(--sh),.26),0 24px 44px -20px rgba(var(--sh),.34)}
+.band{position:relative;display:flex;flex-wrap:wrap;align-items:center;column-gap:10px;row-gap:0;min-height:52px;padding:6px 18px 6px 46px;
+  background:var(--band,var(--tint));color:var(--ink);border-radius:var(--r) var(--r) 0 0;
+  border-bottom:2px solid var(--rule);font-size:15px;line-height:1.35}
+.band::before,.hole::before{content:"";position:absolute;left:18px;top:50%;width:15px;height:15px;margin-top:-7.5px;border-radius:50%;
+  background:var(--bg);box-shadow:inset 0 2px 3px rgba(0,0,0,.28),0 1px 0 rgba(255,255,255,.75)}
+.band .wk{font-family:var(--serif);font-weight:700}
+.band .no{margin-left:auto;color:var(--ink);opacity:.8;font-variant-numeric:tabular-nums}
+
+/* 단추 */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 20px;border-radius:999px;
+  border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-size:16px;line-height:1.3;text-align:center;
+  transition:transform .15s,background-color .2s,border-color .2s}
+.btn:hover{border-color:var(--accent)}
+.btn:active{transform:translateY(1px) scale(.98)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.ghost{background:transparent;border-color:transparent}
+.btn[disabled],.btn[aria-disabled="true"]{opacity:.38;cursor:default;pointer-events:none}
+.iconbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:48px;min-height:48px;padding:6px 12px;border:0;border-radius:999px;background:transparent;color:var(--ink);cursor:pointer;font-size:15px}
+.iconbtn:hover{background:rgba(var(--sh),.07)}
+
+/* 도장 */
+.stamp{--sz:112px;position:relative;width:var(--sz);height:var(--sz);border-radius:50%;display:grid;place-items:center;text-align:center;
+  color:var(--stamp-ink);background:var(--stamp-bg);border:calc(var(--sz)*.035) solid var(--stamp-ink);font-family:var(--serif);font-weight:700;
+  font-size:calc(var(--sz)*.17);line-height:1.15;transform:rotate(-12deg);opacity:.92;flex:none;pointer-events:none}
+.stamp::before{content:"";position:absolute;inset:calc(var(--sz)*.07);border-radius:50%;border:1.5px dashed var(--stamp-ink);opacity:.7}
+.stamp small{display:block;font-size:.62em;font-weight:400;font-family:var(--sans);margin-top:.15em;letter-spacing:.05em}
+html[data-palette="3"] .stamp{background:var(--band,var(--tint));background:color-mix(in srgb,var(--band,var(--tint)) 62%,transparent)}
+.stamp.mini{--sz:44px;font-size:13px}
+.stamp.mini::before{inset:3px}
+.stamp.pop{animation:pop .5s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes pop{0%{transform:scale(1.9) rotate(-28deg);opacity:0}60%{opacity:1}100%{transform:scale(1) rotate(-12deg);opacity:.92}}
+
+/* 첫 화면 */
+.home{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 40px) 20px calc(env(safe-area-inset-bottom) + 48px)}
+.home.enter{animation:rise .45s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.cover-wrap{position:relative;margin:0 4px 44px}
+.cover-wrap .ghost{position:absolute;inset:0;border-radius:var(--r);background-color:var(--card);background-image:var(--grain);
+  box-shadow:0 0 0 1px rgba(var(--sh),.07),0 3px 0 0 var(--edge),0 10px 24px -14px rgba(var(--sh),.4)}
+.cover-wrap .g1{transform:rotate(-3.4deg) translate(-5px,10px)}
+.cover-wrap .g2{transform:rotate(2.6deg) translate(7px,14px)}
+.ring{position:absolute;left:14px;top:-26px;width:56px;height:52px;z-index:3;overflow:visible;pointer-events:none}
+.flip{perspective:1800px;position:relative}
+.flip-inner{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);height:100%;transform-style:preserve-3d;transition:transform .75s cubic-bezier(.3,.75,.2,1)}
+.flip.is-flipped .flip-inner{transform:rotateY(180deg)}
+.face{grid-area:1/1;-webkit-backface-visibility:hidden;backface-visibility:hidden;min-width:0}
+.face.back{transform:rotateY(180deg)}
+.cover .flip-inner{grid-template-rows:auto}
+.cover .face{padding:46px 24px 18px;display:flex;flex-direction:column}
+.cover .face.hole::before{top:16.5px;margin-top:0;left:35px}
+.cover .tag{align-self:flex-start;display:inline-block;padding:3px 12px;border-radius:999px;background:var(--tint);color:var(--ink);font-size:14px;margin:0 0 14px 34px}
+.cover .series{color:var(--muted);font-size:15px;margin-bottom:10px}
+.cover h1{font-family:var(--serif);font-weight:700;font-size:clamp(24px,7.4vw,30px);line-height:1.38;letter-spacing:-.01em}
+.cover h1 span{display:block}
+.cover h1 .l2{color:var(--accent)}
+.cover .rule{width:56px;height:3px;border-radius:3px;background:var(--rule);margin:18px 0 14px}
+.cover .guide{color:var(--muted);font-size:16px;line-height:1.7}
+.cover .intro{font-family:var(--serif);font-size:19px;line-height:1.85;margin-top:4px}
+.cover .foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:14px}
+.cover .foot .meta{color:var(--muted);font-size:14px}
+.sec-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:12px;row-gap:0;margin:0 6px 14px}
+.sec-head h2{font-family:var(--serif);font-weight:700;font-size:22px;white-space:nowrap}
+.sec-head .count{color:var(--muted);font-size:15px;white-space:nowrap}
+.stack{list-style:none;margin:0;padding:0 4px}
+.stack li{position:relative}
+.stack li+li{margin-top:-44px}
+.daycard{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;position:relative;width:100%;height:124px;padding:0;border:0;text-align:left;cursor:pointer;
+  transform:rotate(var(--rot,0deg)) translateX(var(--tx,0px));transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+.daycard:hover,.daycard:focus-visible{transform:rotate(var(--rot,0deg)) translate(var(--tx,0px),-8px);z-index:6}
+.daycard .tab{position:absolute;left:0;right:0;top:0;height:9px;border-radius:var(--r) var(--r) 0 0;background:var(--band);border-bottom:1.5px solid var(--rule)}
+.daycard .row{display:flex;align-items:center;gap:14px;padding:13px 14px 0 16px;height:76px}
+.daycard .chip{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--band);
+  border:1.5px solid var(--rule);font-family:var(--serif);font-weight:700;font-size:20px;color:var(--ink)}
+.daycard .words{flex:1;min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px}
+.daycard .ow{font-family:var(--serif);font-weight:700;font-size:23px;line-height:1.3}
+.daycard .ct{color:var(--muted);font-size:15px}
+.daycard .go{color:var(--muted);display:grid;place-items:center;width:44px;height:44px;flex:none}
+.daycard .lb{position:absolute;left:76px;bottom:14px;color:var(--muted);font-size:15px}
+.review-cta{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:30px}
+.review-cta .btn{min-height:58px;padding:12px 30px;font-size:18px}
+.review-cta p{color:var(--muted);font-size:15px;text-align:center}
+/* 하루 · 복습 화면 */
+.view{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;--cw:min(calc(100vw - 52px),520px);--gap:12px;
+  --f-band:15px;--f-body:17px;--f-lab:15px;--f-btn:16px;--pad:20px}
+.view.enter{animation:fade .35s ease both}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.topbar{display:flex;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top) + 8px) 10px 4px;min-height:60px}
+.topbar .ttl{flex:1;min-width:0;text-align:center;font-family:var(--serif);font-weight:700;font-size:18px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .ttl small{font-family:var(--sans);font-weight:400;color:var(--muted);font-size:15px;margin-left:6px}
+.topbar .pos{min-width:64px;text-align:right;padding-right:8px;color:var(--muted);font-size:15px;font-variant-numeric:tabular-nums}
+.stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:pan-y}
+.track{position:absolute;top:0;bottom:0;left:0;display:flex;gap:var(--gap);padding:12px 0 22px;will-change:transform;
+  transition:transform .48s cubic-bezier(.22,.8,.2,1)}
+.track.no-anim,.track.no-anim .slide{transition:none}
+.slide{flex:0 0 var(--cw);width:var(--cw);height:100%;transition:transform .48s cubic-bezier(.22,.8,.2,1),opacity .48s}
+.slide:not(.is-current){opacity:.5;transform:scale(.93);cursor:pointer}
+.card{height:100%;display:flex;flex-direction:column;min-height:0}
+.flip{height:100%}
+.face.card{overflow:hidden}
+.card .band{font-size:var(--f-band)}
+.card .body{flex:1;min-height:0;display:flex;flex-direction:column;padding:18px var(--pad) 16px}
+.lab{color:var(--muted);font-size:var(--f-lab);line-height:1.4}
+.fit{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.fit>.in{margin-top:auto;margin-bottom:auto}
+.verse{font-family:var(--serif);font-weight:700;line-height:1.62;letter-spacing:-.005em}
+.verse .ph{display:block}
+.cite{font-size:var(--f-body);color:var(--accent);text-align:right;margin:10px 0 4px;line-height:1.4}
+.cite::before{content:"";display:inline-block;width:22px;height:2px;background:currentColor;vertical-align:middle;margin-right:10px;opacity:.6}
+.cardfoot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px dashed var(--line);margin-top:8px}
+.cardfoot .hint{color:var(--muted);font-size:14px;line-height:1.4}
+.cardfoot .btn{font-size:var(--f-btn)}
+.face.front .body{cursor:pointer}
+.qwrap .in{display:flex;flex-direction:column;gap:.9em}
+.qwrap .q{font-family:var(--serif);font-size:1em;line-height:1.85;position:relative;padding-top:.9em}
+.qwrap .q::before{content:"\201C";position:absolute;left:-.06em;top:-.42em;font-family:var(--serif);font-weight:700;font-size:2.6em;line-height:1;color:var(--rule)}
+.qwrap .keys{font-family:var(--serif);font-weight:700;font-size:1.16em;line-height:1.55;border-left:4px solid var(--rule);padding-left:.75em}
+.qwrap .keys span{display:block}
+.qwrap .keys span+span{color:var(--accent)}
+
+/* 암송 카드 */
+.mem{font-family:var(--serif);font-weight:700;line-height:2}
+.mem .ph{display:block}
+.tok{display:inline;position:relative;padding:0;border:0;background:none;font:inherit;color:inherit;line-height:inherit;cursor:default}
+button.tok{cursor:pointer;border-radius:6px}
+.tok .c,.tok .r{transition:color .2s}
+.tok.is-hid .c,.tok.is-hint .r{color:transparent;background:linear-gradient(var(--accent),var(--accent)) left calc(100% - .08em)/100% 3px no-repeat,
+  linear-gradient(rgba(var(--sh),.075),rgba(var(--sh),.075));border-radius:4px;-webkit-user-select:none;user-select:none}
+.tok.is-hint .f{color:var(--ink)}
+.tok.is-open .c,.tok.is-open .r{color:var(--accent);background:linear-gradient(var(--tint),var(--tint)) left 70%/100% .5em no-repeat}
+.levels{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.lv{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:58px;padding:6px 4px;border-radius:14px;
+  border:1.5px solid var(--line);background:transparent;cursor:pointer;line-height:1.25;font-size:15px}
+.lv .n{font-size:12.5px;color:var(--muted)}
+.lv[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.lv[aria-pressed="true"] .n{color:var(--on-accent);opacity:.85}
+.memctl{margin-top:10px}
+.memfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;min-height:48px}
+.memfoot .opened{color:var(--muted);font-size:15px}
+.memfoot .opened b{font-weight:400;color:var(--accent);font-family:var(--serif)}
+
+/* 묵상 카드 */
+.medi .ttl2{font-family:var(--serif);font-weight:700;font-size:25px;line-height:1.42;margin-bottom:10px}
+.medi .ttl2 span{display:block}
+.medi .ttl2 span+span{color:var(--accent)}
+.medi .cols{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
+.is-more{-webkit-mask-image:linear-gradient(#000 calc(100% - 36px),rgba(0,0,0,.08));mask-image:linear-gradient(#000 calc(100% - 36px),rgba(0,0,0,.08))}
+.medi .txt p{font-size:var(--f-body);line-height:1.85;margin-bottom:.9em}
+.medi .txt .sub{color:var(--muted);font-family:var(--serif)}
+.apply{background:var(--tint);border-radius:16px;padding:16px 16px 14px;margin:6px 0 30px}
+.apply .lab{color:var(--ink);opacity:.8}
+.apply h3{font-family:var(--serif);font-weight:700;font-size:calc(var(--f-body) + 2px);line-height:1.5;margin:4px 0 10px}
+.apply ol{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.apply li{display:grid;grid-template-columns:28px 1fr;gap:10px;font-size:var(--f-body);line-height:1.75}
+.apply li i{font-style:normal;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--card);
+  font-family:var(--serif);font-weight:700;font-size:15px;margin-top:.2em;border:1.5px solid var(--rule)}
+
+/* 기도 카드 */
+.pray-area{position:relative;flex:1;min-height:0;display:flex}
+.prayer{text-align:center;font-family:var(--serif);line-height:1.85}
+.prayer .pl{display:block}
+.prayer .amen{display:block;margin-top:.7em;font-weight:700;color:var(--accent)}
+.pray-area .stamp{--sz:94px;position:absolute;right:4px;bottom:0}
+.pray-area.is-stamped{padding-bottom:100px}
+.pray-act{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin-top:12px}
+.pray-act .btn{min-height:56px;font-size:calc(var(--f-btn) + 1px)}
+.pray-act .row{display:flex;gap:8px}
+.pray-act .row .btn{flex:1;min-height:48px;font-size:var(--f-btn)}
+.pray-act .row .btn{white-space:nowrap;padding:10px 12px}
+.pray-act .row .btn:first-child{flex:0 0 auto;padding:10px 14px;font-size:calc(var(--f-btn) - 1.5px)}
+.done-msg{text-align:center;color:var(--accent);font-family:var(--serif);font-weight:700;font-size:calc(var(--f-body) + 1px)}
+
+/* 아래 막대 */
+.bottombar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 10px calc(env(safe-area-inset-bottom) + 12px);min-height:70px}
+.bottombar .nav{min-width:84px;padding:10px 14px;white-space:nowrap;flex:none}
+.dots{display:flex;align-items:center;justify-content:center;gap:2px}
+.dot{width:32px;height:48px;border:0;background:none;padding:0;cursor:pointer;display:grid;place-items:center}
+.dot span{display:block;width:10px;height:10px;border-radius:99px;background:var(--line);border:1.5px solid var(--rule);transition:width .25s,background-color .25s}
+.dot[aria-current="true"] span{width:28px;background:var(--accent);border-color:var(--accent)}
+html[data-palette="3"] .dot[aria-current="true"] span{background:var(--band);border-color:var(--rule)}
+.dot.ok span{background:var(--band,var(--accent2))}
+
+/* 복습 */
+.rv-stage{display:flex;align-items:center;justify-content:center;padding:12px 0 20px}
+.rv-box{position:relative;width:var(--cw);height:100%}
+.rv-box .ghost{position:absolute;inset:0;border-radius:var(--r);background-color:var(--card);background-image:var(--grain);
+  box-shadow:0 0 0 1px rgba(var(--sh),.07),0 3px 0 0 var(--edge),0 10px 24px -14px rgba(var(--sh),.35)}
+.rv-box .gh1{transform:rotate(2.6deg) translate(6px,8px)}
+.rv-box .gh2{transform:rotate(-2.2deg) translate(-6px,12px)}
+.rv-box .gh3{transform:rotate(4deg) translate(10px,16px)}
+.rv-box>.flip{position:absolute;inset:0;z-index:2}
+.rv-front{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:6px;flex:1;min-height:0;min-width:0;width:100%}
+.rv-front .big{font-family:var(--serif);font-weight:700;font-size:44px;line-height:1.25;max-width:100%;white-space:nowrap}
+.rv-front .ow{font-family:var(--serif);font-weight:700;font-size:26px;color:var(--accent);padding:2px 16px;border-bottom:3px solid var(--rule)}
+.rv-front .lab{margin-top:18px}
+.rv-box.leave-ok>.flip{animation:leaveok .34s ease-in both}
+.rv-box.leave-again>.flip{animation:leaveagain .34s ease-in both}
+@keyframes leaveok{to{transform:translateX(70%) rotate(10deg);opacity:0}}
+@keyframes leaveagain{to{transform:translateY(24px) scale(.9);opacity:0}}
+.rv-dots{display:flex;gap:8px;justify-content:center;align-items:center;min-height:20px}
+.rv-dots span{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--rule);background:transparent}
+.rv-dots span.ok{background:var(--accent);border-color:var(--accent)}
+html[data-palette="3"] .rv-dots span.ok{background:var(--band);border-color:var(--rule)}
+.rv-bar{display:flex;flex-direction:column;gap:10px;padding:0 16px calc(env(safe-area-inset-bottom) + 14px)}
+.rv-btns{display:flex;gap:10px;justify-content:center}
+.rv-btns .btn{flex:1;max-width:340px;min-height:56px;font-size:17px;white-space:nowrap;padding:10px 14px}
+.end .body{overflow-y:auto;overscroll-behavior:contain}
+.end .body>.in{margin:auto 0;display:flex;flex-direction:column;gap:14px;text-align:center}
+.end h2{font-family:var(--serif);font-weight:700;font-size:26px;line-height:1.45}
+.end .stamp{margin:0 auto 4px}
+.end .wq{font-family:var(--serif);font-size:18px;line-height:1.85;text-align:left}
+
+/* 시안 칩 */
+.proto{position:fixed;right:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);z-index:50;display:flex;align-items:center;gap:2px;
+  padding:3px 4px 3px 10px;border:1.5px dashed var(--muted);border-radius:999px;background:rgba(255,255,255,.72);color:var(--muted);
+  font-size:12px;line-height:1;opacity:.75;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.proto:hover{opacity:1}
+.proto button{width:32px;height:32px;border:0;border-radius:50%;background:transparent;color:var(--ink);cursor:pointer;font-size:13px}
+.proto button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+body.v-day .proto,body.v-review .proto{flex-direction:column;top:50%;bottom:auto;right:2px;transform:translateY(-50%);padding:8px 2px;gap:2px}
+body.v-day .proto span,body.v-review .proto span{writing-mode:vertical-rl;font-size:11px;padding-bottom:2px}
+.print{display:none}
+
+/* 넓은 화면 · 교회 TV */
+@media (min-width:834px){
+  .view{--cw:min(64vw,1000px);--gap:40px;--f-band:20px;--f-body:22px;--f-lab:19px;--f-btn:19px;--pad:clamp(36px,4.4vw,64px)}
+  .topbar{min-height:76px;padding:12px 24px 0}
+  .topbar .ttl{font-size:26px}
+  .topbar .ttl small{font-size:20px}
+  .topbar .pos{font-size:20px;min-width:110px}
+  .iconbtn{font-size:19px;min-height:52px;padding:6px 16px}
+  .band{min-height:66px;padding-left:58px}
+  .band::before{left:24px;width:18px;height:18px;margin-top:-9px}
+  .card .body{padding-top:26px;padding-bottom:22px}
+  .cite{margin-top:16px}
+  .cardfoot .hint{font-size:18px}
+  .lv{min-height:64px;font-size:19px}.lv .n{font-size:15px}
+  .memfoot .opened{font-size:19px}
+  .memctl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:20px}
+  .memctl .levels{margin-top:0}
+  .memctl .memfoot{flex-direction:column;align-items:flex-end;gap:0;margin-top:0}
+  .mem{line-height:1.9}
+  .medi .ttl2{font-size:clamp(30px,2.9vw,46px)}
+  .medi .body{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);column-gap:clamp(28px,3.4vw,56px)}
+  .medi .ttl2{grid-column:1;grid-row:1}
+  .medi .cols{display:contents}
+  .medi .txt{grid-column:1;grid-row:2;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:10px}
+  .medi .apply li,.medi .apply h3{font-size:calc(var(--f-body) - 1px)}
+  .medi .apply{grid-column:2;grid-row:1 / span 2;align-self:center;margin:0;padding:26px 28px;max-height:100%;overflow:auto}
+  .apply li{grid-template-columns:32px 1fr;gap:12px}
+  .apply li i{width:34px;height:34px;font-size:18px}
+  .pray-area.is-stamped{padding-bottom:0;padding-right:clamp(150px,15vw,200px)}
+  .pray-area .stamp{--sz:clamp(130px,12vw,160px);right:8px;top:50%;bottom:auto;margin-top:calc(var(--sz) / -2)}
+  .pray-act{flex-direction:row;align-items:center;justify-content:center}
+  .pray-act>.btn{min-width:420px}
+  .bottombar{min-height:96px;padding:6px 28px 20px}
+  .bottombar .btn{font-size:19px;min-height:54px;padding:10px 26px}
+  .dot{width:46px}.dot span{width:13px;height:13px}.dot[aria-current="true"] span{width:38px}
+  .rv-front .big{font-size:clamp(56px,6vw,96px)}
+  .rv-front .ow{font-size:clamp(30px,3vw,48px)}
+  .rv-btns .btn{font-size:20px;min-height:60px}
+  .rv-dots span{width:16px;height:16px}
+  .end h2{font-size:clamp(30px,3vw,46px)}
+  .end .wq{font-size:clamp(21px,2vw,30px);max-width:820px;margin:0 auto}
+  .end .stamp{--sz:140px}
+  .proto{font-size:13px}
+  /* 첫 화면 가로 배치 */
+  .home{max-width:1400px;min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(340px,.7fr) 1fr;gap:clamp(36px,4vw,72px);
+    align-items:center;padding:56px clamp(32px,4.4vw,72px) 56px}
+  .cover-wrap{margin:0}
+  .cover .face{padding:56px 40px 26px}
+  .cover h1{font-size:clamp(36px,3.4vw,54px)}
+  .cover .series,.cover .tag{font-size:17px}
+  .cover .guide,.cover .foot .meta{font-size:18px}
+  .cover .intro{font-size:clamp(20px,1.7vw,26px)}
+  .sec-head h2{font-size:clamp(24px,2.2vw,34px)}
+  .sec-head .count{font-size:18px}
+  .shelf{container-type:inline-size;--dw:clamp(130px,calc(100cqi / 4.15),250px)}
+  .stack{display:flex;justify-content:center;padding:36px 0 12px}
+  .stack li+li{margin-top:0;margin-left:calc(var(--dw) * -.22)}
+  .daycard{width:var(--dw);height:calc(var(--dw) * 1.5);transform-origin:50% 140%;transform:rotate(var(--fan,0deg)) translateY(var(--fy,0px))}
+  .daycard:hover,.daycard:focus-visible{transform:rotate(var(--fan,0deg)) translateY(calc(var(--fy,0px) - 18px))}
+  .daycard .tab{height:12px}
+  .daycard .row{flex-direction:column;align-items:flex-start;gap:12px;height:auto;padding:calc(var(--dw)*.15) calc(var(--dw)*.1) 0}
+  .daycard .chip{width:calc(var(--dw)*.32);height:calc(var(--dw)*.32);font-size:calc(var(--dw)*.15)}
+  .daycard .words{flex-direction:column;align-items:flex-start}
+  .daycard .ow{font-size:calc(var(--dw)*.16);white-space:nowrap}
+  .daycard .ct{font-size:calc(var(--dw)*.1);line-height:1.35;max-width:calc(var(--dw)*.68)}
+  .daycard .ct.long{font-size:calc(var(--dw)*.084)}
+  .daycard .go,.daycard .lb{display:none}
+  .daycard .stamp.mini{position:absolute;left:calc(var(--dw)*.1);bottom:calc(var(--dw)*.14);--sz:calc(var(--dw)*.36);font-size:calc(var(--dw)*.1)}
+  .review-cta{margin-top:40px}
+  .review-cta .btn{font-size:21px;min-height:64px;padding:14px 40px}
+  .review-cta p{font-size:18px}
+}
+@media (min-width:834px) and (max-height:640px){
+  .view{--f-body:19px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+@media print{
+  @page{margin:16mm}
+  body{background:#fff!important;color:#000}
+  #app,.proto{display:none!important}
+  .print{display:block;font-family:var(--serif);font-size:12pt;line-height:1.7}
+  .print h1{font-size:20pt;margin:0 0 4mm}
+  .print .pday{break-before:page;padding-top:2mm}
+  .print .pday:first-of-type{break-before:auto;margin-top:8mm}
+  .print .pday h2{font-size:16pt;margin:0 0 3mm}
+  .print .pv{font-weight:700;font-size:14pt;border-left:3px solid #999;padding-left:4mm;margin:3mm 0}
+  .print p{margin:0 0 2.5mm}
+  .print .pl{font-family:var(--sans);color:#444;font-size:10pt;margin-top:4mm}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="print" id="print" aria-hidden="true"></div>
+<script type="application/json" id="devotion-data">
+{
+  "series": "사도신경 강해 18",
+  "sermon_title": "죄를 용서받는 것과",
+  "cover_line1": "넘어져도,",
+  "cover_line2": "돌아갈 곳이 있습니다.",
+  "cover_intro": "\"죄를 용서받는 것을 믿습니다.\" — 박해 후 돌아온 사람들의 자리에서 태어난 한 줄. 우리도 그 자리에서 한 주를 함께 살아갑니다.",
+  "cover_guide": "매일 한 편씩 — 본문 한 구절, 핵심 한 문장, 짧은 묵상글과 기도.",
+  "week_quote": "겸손하게, 나도 넘어질 수 있는 존재임을 알고. 담대하게, 넘어져도 돌아갈 곳이 있음을 알고. 따뜻하게, 돌아오는 자를 품는 공동체의 일원으로 살아가시기를 바랍니다.",
+  "days": [
+    {
+      "weekday": "월",
+      "label": "돌아온 사람들",
+      "one_word": "돌아옴",
+      "title_line1": "돌아온 자도",
+      "title_line2": "품는 교회.",
+      "subhead": "박해 앞에서 무너진 사람들이 다시 돌아왔을 때, 교회는 결정해야 했습니다.",
+      "scripture": "하나님께서는 교만한 자들을 물리치시고, 겸손한 사람들에게 은혜를 주신다.",
+      "scripture_cite": "야고보서 4:6",
+      "cite_short": "약 4:6",
+      "phrases": ["하나님께서는", "교만한 자들을 물리치시고,", "겸손한 사람들에게", "은혜를 주신다."],
+      "memory_hide": ["은혜를", "겸손한", "교만한", "물리치시고,"],
+      "focus_words": [
+        {"word": "은혜를 주신다", "note": "넘어진 사람도 다시 안아주는 곳이 교회다."}
+      ],
+      "sermon_quote": "교회는 도대체 어떤 곳인가? 한 번도 넘어진 적 없는 사람들만 모인 곳인가? 아니면 넘어지고, 연약하고, 흔들리는 사람들에게도 열려 있는 곳인가?",
+      "quiz": {"answer": "열려 있는", "choices": ["열려 있는", "닫혀 있는", "숨겨진"]},
+      "key1": "\"죄를 용서받는 것\"이라는 고백은,",
+      "key2": "돌아온 사람들의 자리에서 태어났습니다.",
+      "med_p1": "A.D. 300년대, 박해가 끝나고 두려움에 무너졌던 신자들이 교회로 돌아오기 시작했습니다. 끝까지 믿음을 지킨 사람들 옆에, 잠시 무너졌다 돌아온 사람들이 함께 앉아 있었습니다.",
+      "med_p2": "교회는 오랜 논쟁 끝에 결정했습니다. \"넘어진 사람도 다시 안아주는 곳이 교회다.\" 이 결정이 너무나 중요했기에, 사도신경에 \"죄를 용서받는 것\"이라는 한 줄이 들어왔습니다.",
+      "app_headline": "한 사람을 떠올리며 오늘 마음을 열기.",
+      "q1": "내가 마음에서 밀어내고 있는 사람이 있습니까? 그 사람도 같은 은혜 안에 있다면, 어떻게 다르게 보일까요?",
+      "q2": "\"교회는 넘어진 사람도 안아주는 곳이다.\" 이 한 문장이 오늘 나에게 어떤 의미로 다가옵니까?",
+      "prayer": "예수님, 누군가의 약함을 정죄로 보지 않게 하소서.\n저도 그 자리에 있을 수 있는 사람임을 잊지 않게 하소서."
+    },
+    {
+      "weekday": "화",
+      "label": "단번에 끝난 용서",
+      "one_word": "용서",
+      "title_line1": "용서는 이미",
+      "title_line2": "끝나 있었습니다.",
+      "subhead": "우리가 매번 새롭게 받아내야 하는 게 아닙니다. 그것은 십자가에서 끝났습니다.",
+      "scripture": "우리가 우리 죄를 자백하면, 하나님은 신실하시고 의로우신 분이셔서, 우리 죄를 용서하시고, 모든 불의에서 우리를 깨끗하게 해주실 것입니다.",
+      "scripture_cite": "요한일서 1:9",
+      "cite_short": "요일 1:9",
+      "phrases": ["우리가 우리 죄를 자백하면,", "하나님은 신실하시고 의로우신 분이셔서,", "우리 죄를 용서하시고,", "모든 불의에서 우리를 깨끗하게 해주실 것입니다."],
+      "memory_hide": ["자백하면,", "신실하시고", "용서하시고,", "깨끗하게", "의로우신"],
+      "focus_words": [
+        {"word": "자백하면", "note": "자백하면 됩니다. 그분이 신실하셔서 받아주십니다."},
+        {"word": "깨끗하게", "note": "처음부터 다시 시작할 필요는 없습니다."}
+      ],
+      "sermon_quote": "넘어진 사람이 돌아왔을 때 다시 세례를 받을 필요는 없습니다. 왜냐하면 죄에 대한 궁극적인 용서는 예수님의 십자가에서 단번에 완성되었기 때문입니다.",
+      "quiz": {"answer": "단번에", "choices": ["단번에", "조금씩", "언젠가"]},
+      "key1": "용서받기 위해 다시",
+      "key2": "무엇을 할 필요가 없습니다.",
+      "med_p1": "돌아온 사람들에게 교회가 가장 먼저 받은 질문은 이것이었습니다. \"다시 세례를 받아야 하나?\" 교회의 답은 분명했습니다 — 필요 없다.",
+      "med_p2": "죄에 대한 궁극적인 용서는 십자가에서 단번에 완성되었기 때문입니다. 우리도 마찬가지입니다. 자백하면 됩니다. 그분이 신실하셔서 받아주십니다. 처음부터 다시 시작할 필요는 없습니다.",
+      "app_headline": "정직하게 한 가지를 꺼내 놓기.",
+      "q1": "오늘 마음에서 자꾸 떠오르는, 자백하고 싶은 한 가지가 있습니까?",
+      "q2": "그 자백을 \"다시 시작\"이 아니라 \"이미 끝난 일을 받는 것\"으로 듣는다면, 무엇이 달라집니까?",
+      "prayer": "예수님, 십자가에서 이미 다 이루셨음을 믿습니다.\n오늘 정직하게 꺼내 놓고, 깨끗하게 받게 하소서."
+    },
+    {
+      "weekday": "수",
+      "label": "겸손",
+      "one_word": "겸손",
+      "title_line1": "\"나는 절대\"",
+      "title_line2": "그 마음을 조심하기.",
+      "subhead": "박해 앞에서 무너진 사람들도 처음에는 그렇게 생각했을 것입니다.",
+      "scripture": "그러므로 서 있다고 생각하는 사람은 넘어지지 않도록 조심하십시오.",
+      "scripture_cite": "고린도전서 10:12",
+      "cite_short": "고전 10:12",
+      "phrases": ["그러므로", "서 있다고 생각하는 사람은", "넘어지지 않도록", "조심하십시오."],
+      "memory_hide": ["넘어지지", "조심하십시오.", "생각하는", "있다고"],
+      "focus_words": [
+        {"word": "서 있다고 생각하는 사람은", "note": "오래 교회를 다녔고 한 번도 떠나지 않았다면, 그것은 내가 더 강해서가 아닙니다."}
+      ],
+      "sermon_quote": "나는 절대 넘어지지 않을 것이라고 생각하는 그 마음 자체가 이미 위험한 것입니다.",
+      "quiz": {"answer": "위험한", "choices": ["위험한", "겸손한", "든든한"]},
+      "key1": "내 강함이 아니라,",
+      "key2": "은혜 위에 서 있는 것입니다.",
+      "med_p1": "친구의 조롱, 세상의 유혹, 도저히 이해할 수 없는 고통 앞에서 우리도 잠시 하나님을 떠나게 될 수 있습니다. 부끄러운 게 아니라 솔직한 이야기입니다.",
+      "med_p2": "오래 교회를 다녔고 한 번도 떠나지 않았다면, 그것은 내가 더 강해서가 아닙니다. 더 큰 은혜 안에 있었기에 가능했던 것입니다. 이 사실을 인정하는 것 — 그것이 겸손입니다.",
+      "app_headline": "가장 자신 있는 영역을 한 번 의심해 보기.",
+      "q1": "내가 \"나는 절대 그러지 않을 거야\"라고 말하는 영역은 어디입니까?",
+      "q2": "그 자리도 \"내 힘\"이 아니라 \"은혜\"임을 인정하면, 그분께 어떻게 기도하게 됩니까?",
+      "prayer": "예수님, 제가 서 있는 자리도 은혜임을 알게 하소서.\n넘어질 수 있는 자임을 잊지 않고, 늘 깨어 있게 하소서."
+    },
+    {
+      "weekday": "목",
+      "label": "그분의 신실함",
+      "one_word": "신실",
+      "title_line1": "내가 흔들려도,",
+      "title_line2": "그분은 신실합니다.",
+      "subhead": "우리의 신실함이 끊어져도, 그분의 신실함은 끊어지지 않습니다.",
+      "scripture": "우리는 신실하지 못하더라도, 그분은 언제나 신실하십니다. 그분은 자기를 부인할 수 없으시기 때문입니다.",
+      "scripture_cite": "디모데후서 2:13",
+      "cite_short": "딤후 2:13",
+      "phrases": ["우리는 신실하지 못하더라도,", "그분은 언제나 신실하십니다.", "그분은 자기를 부인할 수 없으시기 때문입니다."],
+      "memory_hide": ["신실하십니다.", "언제나", "부인할", "신실하지"],
+      "focus_words": [
+        {"word": "언제나 신실하십니다", "note": "그분의 신실하심이 우리의 흔들림보다 깊고, 우리의 배신보다 깁니다."}
+      ],
+      "sermon_quote": "우리가 떠나 있을 때에도 주님은 기다리고 계십니다. 우리의 신실함이 끊어져도, 그분의 신실함은 끊어지지 않습니다.",
+      "quiz": {"answer": "기다리고", "choices": ["기다리고", "실망하고", "멀어지고"]},
+      "key1": "내가 떠나 있을 때에도,",
+      "key2": "주님은 기다리고 계셨습니다.",
+      "med_p1": "지금 함께 배우고 있는 말씀이 중요한 이유가 여기에 있습니다. 혹시 앞으로 흔들리는 날이 오더라도, 이 말씀들이 씨앗처럼 마음에 심겨져서 가장 어두운 순간에도 빛이 됩니다.",
+      "med_p2": "돌아갈 곳이 있다는 것 — 그것이 담대함의 근거입니다. 그분의 신실하심이 우리의 흔들림보다 깊고, 우리의 배신보다 깁니다.",
+      "app_headline": "흔들렸던 시간을 은혜로 다시 보기.",
+      "q1": "한때 믿음에서 멀어졌던 시간이 있다면, 거기서도 주님이 어떻게 기다리고 계셨나요?",
+      "q2": "지금 흔들리고 있는 누군가에게 이 말씀을 어떻게 전할 수 있을까요?",
+      "prayer": "예수님, 제 신실하지 못함 위에 당신의 신실하심이 있습니다.\n흔들려도 돌아갈 곳이 당신임을 잊지 않게 하소서."
+    },
+    {
+      "weekday": "금",
+      "label": "같은 은혜 위에",
+      "one_word": "은혜",
+      "title_line1": "같은 은혜 위에",
+      "title_line2": "함께 선 가족.",
+      "subhead": "강한 사람도 약한 사람도, 모두가 같은 은혜 위에 서 있습니다. 예외가 없습니다.",
+      "scripture": "모든 사람이 죄를 범하였습니다. … 그리스도 예수 안에서 얻는 구원으로 말미암아, 하나님의 은혜로 값없이 의롭다는 선고를 받습니다.",
+      "scripture_cite": "로마서 3:23-24",
+      "cite_short": "롬 3:23-24",
+      "phrases": ["모든 사람이 죄를 범하였습니다. …", "그리스도 예수 안에서 얻는 구원으로 말미암아,", "하나님의 은혜로 값없이", "의롭다는 선고를 받습니다."],
+      "memory_hide": ["값없이", "은혜로", "의롭다는", "구원으로", "모든"],
+      "focus_words": [
+        {"word": "값없이", "note": "강한 사람도 약한 사람도, 모두가 같은 은혜 위에 서 있습니다. 예외가 없습니다."}
+      ],
+      "sermon_quote": "영적으로 강한 사람이든 약한 사람이든, 오래 믿은 사람이든 방금 돌아온 사람이든, 모두가 같은 은혜 위에 서 있습니다.",
+      "quiz": {"answer": "같은 은혜", "choices": ["같은 은혜", "각자의 자리", "다른 은혜"]},
+      "key1": "겸손하게, 담대하게,",
+      "key2": "그리고 따뜻하게.",
+      "med_p1": "\"죄를 용서받는 것을 믿습니다\"라는 고백은 세 자세를 동시에 요구합니다. 겸손하게 — 나도 넘어질 수 있는 존재임을 알고. 담대하게 — 넘어져도 돌아갈 곳이 있음을 알고.",
+      "med_p2": "그리고 따뜻하게 — 돌아오는 자를 정죄하지 않고, 넘어진 사람을 온유하게 일으키며, 함께 성장하는 가족이 되겠다는 선언입니다.",
+      "app_headline": "한 주의 묵상에서 한 가지를 챙겨가기.",
+      "q1": "이번 한 주, 내가 따뜻하게 품을 한 사람은 누구입니까?",
+      "q2": "한 주 묵상에서 가장 깊이 남은 한 문장을, 일상에서 어떻게 살아내시겠습니까?",
+      "prayer": "예수님, 같은 은혜 위에 선 가족임을 잊지 않게 하소서.\n겸손하게, 담대하게, 따뜻하게 살아가게 하소서."
+    }
+  ]
+}
+</script>
+<script>
+(function(){
+'use strict';
+var app = document.getElementById('app');
+var ROOT = document.documentElement;
+var MODE = (function(m){ return m === 'build' || m === 'preview' ? m : 'demo'; })(ROOT.getAttribute('data-mode'));
+var BASE_P = /^[123]$/.test(ROOT.getAttribute('data-palette') || '') ? ROOT.getAttribute('data-palette') : '1';
+var DOC = (ROOT.getAttribute('data-doc') || '').replace(/[^0-9A-Za-z]/g, '');
+var D = null;
+try {
+  D = JSON.parse(document.getElementById('devotion-data').textContent);
+  if (!D || !D.days || D.days.length < 5) throw new Error('data');
+} catch (e) {
+  app.innerHTML = '<p class="err">내용을 불러오지 못했습니다</p>';
+  return;
+}
+
+var WK = {'월':'월요일','화':'화요일','수':'수요일','목':'목요일','금':'금요일'};
+var NAMES = ['말씀 카드','암송 카드','묵상 카드','기도 카드'];
+function wk(x){ return WK[x.weekday] || x.weekday; }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function $(sel, root){ return (root || document).querySelector(sel); }
+function $$(sel, root){ return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+function reduced(){ try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+function wide(){ return window.innerWidth >= 834; }
+
+var IC = {
+  flip:'<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5"/><path d="M20 3.5v5h-5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.5"/><path d="M4 20.5v-5h5"/>',
+  left:'<path d="M15 5l-7 7 7 7"/>',
+  right:'<path d="M9 5l7 7-7 7"/>',
+  stack:'<rect x="3.5" y="8" width="14" height="12" rx="2.5"/><path d="M7 4.5h11a2.5 2.5 0 0 1 2.5 2.5v9"/>',
+  shuffle:'<path d="M3 7h3.5c4 0 6.5 10 11 10H21"/><path d="M3 17h3.5c1.6 0 2.9-1.6 4-3.6"/><path d="M14 8.5c1-1 2.2-1.5 3.5-1.5H21"/><path d="M18.5 4.5 21 7l-2.5 2.5"/><path d="M18.5 14.5 21 17l-2.5 2.5"/>',
+  reset:'<path d="M4 4v6h6"/><path d="M4.5 14a8 8 0 1 0 1.9-8.3L4 10"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  again:'<path d="M20 7H9a5 5 0 0 0 0 10h3"/><path d="M16.5 3.5 20 7l-3.5 3.5"/>'
+};
+function ic(n){ return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + IC[n] + '</svg>'; }
+
+/* 저장 — localStorage 가 안 되면 메모리에만 */
+var mem = {};
+var SIG = (function(){
+  var s = (D.series || '') + '|' + (D.sermon_title || '') + '|' + D.days.map(function(x){ return x.cite_short; }).join(',');
+  var h = 0; for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; }
+  return (h >>> 0).toString(36);
+})();
+/* 저장 열쇠는 여기 한 곳에서만 만든다: dv-memory-{doc}-이름 (data-doc 없으면 dv-memory-이름-{내용 서명}) */
+function skey(name){ return 'dv-memory-' + (DOC ? DOC + '-' + name : name + '-' + SIG); }
+var STAMP_KEY = skey('stamps');
+function sget(k){
+  var v = null;
+  try { v = window.localStorage.getItem(k); } catch (e) { v = null; }
+  if (v === null && Object.prototype.hasOwnProperty.call(mem, k)) v = mem[k];
+  return v;
+}
+function sset(k, v){ mem[k] = v; try { window.localStorage.setItem(k, v); } catch (e) {} }
+var stamps = {};
+try { (JSON.parse(sget(STAMP_KEY) || '[]') || []).forEach(function(n){ if (n >= 1 && n <= 5) stamps[n] = 1; }); } catch (e) {}
+function saveStamps(){ sset(STAMP_KEY, JSON.stringify(Object.keys(stamps).map(Number))); }
+function stampCount(){ return Object.keys(stamps).length; }
+
+/* 상태 · 주소 해시 */
+var S = { view:'', d:0, card:0, flipped:false, level:0, opened:{}, preview:0, coverFlipped:false, rv:null, baseX:0 };
+var last = { d:null, s:null };
+var suppressAt = 0, busy = false;
+function parseHash(){
+  var o = {};
+  location.hash.replace(/^#/, '').split('&').forEach(function(kv){
+    var i = kv.indexOf('=');
+    if (i > 0) { try { o[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) {} }
+  });
+  return o;
+}
+function setPalette(p){
+  document.documentElement.setAttribute('data-palette', p);
+  $$('.proto button').forEach(function(b){ b.setAttribute('aria-pressed', String(b.getAttribute('data-pal') === p)); });
+}
+function onHash(first){
+  var o = parseHash();
+  if (MODE !== 'build') setPalette(/^[123]$/.test(o.p || '') ? o.p : BASE_P);
+  var d = /^[0-6]$/.test(o.d || '') ? o.d : '0';
+  var s = MODE === 'demo' ? (o.s || '') : '';
+  /* build 에서는 p 가 뜻이 없으니, 해시가 바뀌면 지금 보고 있는 날과 비교해 바로 그 날로 간다 */
+  var moved = d !== last.d || s !== last.s || (MODE === 'build' && +d !== S.d);
+  if (first || moved) { last = { d:d, s:s }; go(+d, s); }
+}
+function go(d, s, user){
+  S.preview = 0; busy = false; S.enter = user && !reduced() ? ' enter' : '';
+  if (d === 6) renderReview(s || '');
+  else if (d >= 1 && d <= 5) renderDay(d, s || '');
+  else { if (s === '1f') S.coverFlipped = true; renderHome(); }
+  try { window.scrollTo(0, 0); } catch (e) {}
+}
+function inFrame(){ try { return window.top !== window.self; } catch (e) { return true; } }
+function buildProto(){
+  if (MODE !== 'demo' || inFrame()) return;
+  var p = document.documentElement.getAttribute('data-palette');
+  var el = document.createElement('div');
+  el.className = 'proto'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', '시안 색 바꾸기');
+  el.innerHTML = '<span>시안 · 색</span>' + [1, 2, 3].map(function(k){
+    return '<button type="button" data-pal="' + k + '" aria-pressed="' + (String(k) === p) + '" aria-label="색 체계 ' + k + '">' + k + '</button>';
+  }).join('');
+  document.body.appendChild(el);
+}
+function pickPalette(p){
+  setPalette(p);
+  var o = parseHash(); o.p = p;
+  var h = '#p=' + p + (o.d != null ? '&d=' + o.d : '') + (o.s ? '&s=' + o.s : '');
+  try { history.replaceState(null, '', h); } catch (e) {}
+}
+
+/* 글자 크기 맞추기 — 카드 안에 넘치지 않게 */
+var FIT = {
+  verse:{ r:.08,  min:20, max:27, dmin:30, dmax:62, lh:1.5 },
+  mem:  { r:.078, min:20, max:27, dmin:30, dmax:58, lh:1.72 },
+  quote:{ r:.058, min:16, max:19.5, dmin:21, dmax:34, lh:1.6 },
+  pray: { r:.066, min:17, max:23, dmin:22, dmax:42, lh:1.65 },
+  rv:   { r:.08,  min:20, max:28, dmin:30, dmax:62, lh:1.5 }
+};
+function fits(el){ return el.scrollHeight <= el.clientHeight + 1; }
+function fitEl(el){
+  var cfg = FIT[el.getAttribute('data-fit')]; if (!cfg) return;
+  var box = el.closest('.slide, .rv-box'); var cw = box ? box.offsetWidth : 340;
+  var w = wide(), lo = w ? cfg.dmin : cfg.min, hi = Math.max(lo, Math.min(w ? cfg.dmax : cfg.max, cw * cfg.r));
+  el.style.overflowY = 'hidden'; el.style.lineHeight = ''; el.classList.remove('is-more');
+  el.style.fontSize = hi + 'px';
+  if (fits(el)) return;
+  var search = function(){
+    var a = lo, b = hi;
+    for (var k = 0; k < 9; k++) { var m = (a + b) / 2; el.style.fontSize = m + 'px'; if (fits(el)) a = m; else b = m; }
+    el.style.fontSize = (Math.floor(a * 2) / 2) + 'px';
+  };
+  search();
+  if (!fits(el) && cfg.lh) { el.style.lineHeight = cfg.lh; search(); }
+  if (!fits(el)) { el.style.overflowY = 'auto'; markMore(el); }
+}
+function markMore(el){ el.classList.toggle('is-more', el.scrollTop + el.clientHeight < el.scrollHeight - 4); }
+function fitWide(el){
+  el.style.fontSize = ''; el.style.whiteSpace = 'nowrap';
+  var f = parseFloat(getComputedStyle(el).fontSize) || 40, lo = wide() ? 30 : 22;
+  while (el.scrollWidth > el.clientWidth + 1 && f > lo) { f -= 2; el.style.fontSize = f + 'px'; }
+  if (el.scrollWidth > el.clientWidth + 1) el.style.whiteSpace = 'normal';
+}
+function fitAll(){ $$('.fit', app).forEach(fitEl); $$('.fitw', app).forEach(fitWide); $$('.cols, .txt, .apply, .end .body', app).forEach(markMore); }
+app.addEventListener('scroll', function(e){ var t = e.target; if (t && t.classList && (t.classList.contains('cols') || t.classList.contains('txt') || t.classList.contains('apply') || t.classList.contains('fit') || (t.classList.contains('body') && t.closest('.end')))) markMore(t); }, true);
+
+/* 앞뒤 뒤집기 */
+function setFlip(fl, on){
+  if (!fl) return;
+  var f = $('.face.front', fl), b = $('.face.back', fl);
+  var had = fl.contains(document.activeElement);
+  fl.classList.toggle('is-flipped', on);
+  if (on) { f.setAttribute('inert', ''); b.removeAttribute('inert'); }
+  else { b.setAttribute('inert', ''); f.removeAttribute('inert'); }
+  if (had) { var t = $('[data-focus]', on ? b : f); if (t) t.focus({ preventScroll:true }); }
+}
+
+/* 첫 화면 */
+var RING = '<svg class="ring" viewBox="-2 -4 56 52" aria-hidden="true"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1">' +
+  '<stop offset="0" stop-color="#f5f5f2"/><stop offset=".45" stop-color="#a3a49f"/><stop offset=".72" stop-color="#ecece8"/><stop offset="1" stop-color="#76776f"/></linearGradient></defs>' +
+  '<path d="M2 22A24 24 0 0 1 50 22A24 24 0 0 1 26 46" stroke="rgba(0,0,0,.16)" stroke-width="6" fill="none" stroke-linecap="round" transform="translate(1.5 2.5)"/>' +
+  '<path d="M2 22A24 24 0 0 1 50 22A24 24 0 0 1 26 46" stroke="url(#rg)" stroke-width="4.6" fill="none" stroke-linecap="round"/></svg>';
+var ROT = [-0.9, 0.7, -0.5, 0.8, -0.3], TX = [-3, 4, -2, 3, 0], FAN = [-7, -3.5, 0, 3.5, 7], FY = [16, 4, 0, 4, 16];
+function dayCardHTML(x, i){
+  var n = i + 1, st = !!stamps[n];
+  return '<li><button type="button" class="daycard paper day-' + n + '" data-act="open" data-d="' + n + '" style="--rot:' + ROT[i] + 'deg;--tx:' + TX[i] + 'px;--fan:' + FAN[i] + 'deg;--fy:' + FY[i] + 'px"' +
+    ' aria-label="' + esc(wk(x)) + ' 카드 열기 — ' + esc(x.one_word) + ', ' + esc(x.cite_short) + (st ? ', 마음에 담음' : '') + '">' +
+    '<span class="tab"></span><span class="row"><span class="chip">' + esc(x.weekday) + '</span>' +
+    '<span class="words"><span class="ow">' + esc(x.one_word) + '</span><span class="ct' + (String(x.cite_short || '').length > 8 ? ' long' : '') + '">' + esc(x.cite_short) + '</span></span>' +
+    (st ? '<span class="stamp mini">담음</span>' : '<span class="go">' + ic('right') + '</span>') +
+    '</span><span class="lb">' + esc(x.label) + '</span></button></li>';
+}
+function renderHome(){
+  S.view = 'home'; S.d = 0; document.body.className = 'v-home';
+  var flipped = S.coverFlipped;
+  app.innerHTML = '<main class="home' + (S.enter || '') + '">' +
+    '<div class="cover-wrap"><div class="ghost g1"></div><div class="ghost g2"></div>' + RING +
+    '<section class="flip cover' + (flipped ? ' is-flipped' : '') + '" aria-label="이번 주 표지 카드"><div class="flip-inner">' +
+      '<div class="face front paper hole"' + (flipped ? ' inert' : '') + '>' +
+        '<span class="tag">이번 주 암송 카드</span>' +
+        '<p class="series">' + esc(D.series) + ' · ' + esc(D.sermon_title) + '</p>' +
+        '<h1 class="fitw"><span>' + esc(D.cover_line1) + '</span><span class="l2">' + esc(D.cover_line2) + '</span></h1>' +
+        '<div class="rule"></div><p class="guide">' + esc(D.cover_guide) + '</p>' +
+        '<div class="foot"><span class="meta">카드 다섯 장 · 월~금</span><button type="button" class="btn" data-act="cover-flip" data-focus aria-label="표지 카드 뒤집기 — 들어가는 글 보기">' + ic('flip') + '뒤집기</button></div>' +
+      '</div>' +
+      '<div class="face back paper hole"' + (flipped ? '' : ' inert') + '>' +
+        '<span class="tag">들어가며</span>' +
+        '<p class="intro">' + esc(D.cover_intro) + '</p>' +
+        '<div class="foot"><span class="meta">' + esc(D.series) + '</span><button type="button" class="btn" data-act="cover-flip" data-focus aria-label="표지 카드 앞면 보기">' + ic('flip') + '앞면</button></div>' +
+      '</div>' +
+    '</div></section></div>' +
+    '<section class="shelf" aria-labelledby="shelf-h"><div class="sec-head"><h2 id="shelf-h">이번 주 말씀 카드</h2>' +
+      '<span class="count">마음에 담은 구절 ' + stampCount() + ' / 5</span></div>' +
+      '<ul class="stack">' + D.days.map(dayCardHTML).join('') + '</ul>' +
+      '<div class="review-cta"><button type="button" class="btn pri" data-act="review">' + ic('shuffle') + '다섯 구절 복습</button>' +
+      '<p>카드를 누르면 그날의 카드 네 장이 펼쳐집니다.</p></div></section>' +
+    '</main>';
+  fitAll();
+}
+
+/* 하루 — 카드 네 장 */
+function bandHTML(x, sub, i){
+  return '<div class="band"><span class="wk">' + esc(wk(x)) + '</span><span>' + sub + '</span></div>';
+}
+function phrasesHTML(x){ return x.phrases.map(function(p){ return '<span class="ph">' + esc(p) + '</span>'; }).join(''); }
+function cardWord(x){
+  var f = S.flipped;
+  return '<div class="flip' + (f ? ' is-flipped' : '') + '"><div class="flip-inner">' +
+    '<div class="face front paper card"' + (f ? ' inert' : '') + '>' + bandHTML(x, '말씀 카드', 1) +
+      '<div class="body" data-act="flip-word"><p class="lab">오늘의 말씀</p>' +
+      '<div class="fit verse" data-fit="verse"><div class="in">' + phrasesHTML(x) + '</div></div>' +
+      '<p class="cite">' + esc(x.scripture_cite) + '</p>' +
+      '<div class="cardfoot"><span class="hint">카드를 누르면 뒤집힙니다</span>' +
+      '<button type="button" class="btn" data-act="flip-word" data-focus aria-label="말씀 카드 뒤집기 — 주일 말씀 보기">' + ic('flip') + '뒤집기</button></div></div></div>' +
+    '<div class="face back paper card"' + (f ? '' : ' inert') + '>' + bandHTML(x, '주일 말씀 중에서', 1) +
+      '<div class="body" data-act="flip-word">' +
+      '<div class="fit qwrap" data-fit="quote"><div class="in"><p class="q">' + esc(x.sermon_quote) + '</p>' +
+      '<p class="keys"><span>' + esc(x.key1) + '</span><span>' + esc(x.key2) + '</span></p></div></div>' +
+      '<div class="cardfoot"><span class="hint">' + esc(x.scripture_cite) + '</span>' +
+      '<button type="button" class="btn" data-act="flip-word" data-focus aria-label="말씀 카드 앞면 보기">' + ic('flip') + '앞면</button></div></div></div>' +
+  '</div></div>';
+}
+
+/* 암송 — scripture 를 공백으로 나눈 토큰, memory_hide 와 글자 그대로 비교 */
+function memTokens(x){
+  var out = [];
+  x.phrases.forEach(function(ph, pi){
+    ph.split(' ').forEach(function(t){
+      if (!t) return;
+      var m = /^(.*?)([,.…!?·:;"'”’」』)\]]*)$/.exec(t);
+      var core = m ? m[1] : t, tail = m ? m[2] : '';
+      out.push({ t:t, core:core, tail:tail, p:pi });
+    });
+  });
+  return out;
+}
+function isHidden(k, lv, x){
+  if (!k.core) return false;
+  if (lv === 1) return x.memory_hide.slice(0, 2).indexOf(k.t) >= 0;
+  if (lv === 2) return x.memory_hide.indexOf(k.t) >= 0;
+  if (lv === 3) return Array.from(k.core).length > 1;
+  return false;
+}
+function memVerseHTML(x){
+  var lines = [], lv = S.level;
+  memTokens(x).forEach(function(k, i){
+    var h, open = !!S.opened[i];
+    if (!isHidden(k, lv, x)) h = '<span class="tok">' + esc(k.t) + '</span>';
+    else if (lv === 3) {
+      var ch = Array.from(k.core);
+      h = '<button type="button" class="tok is-hint' + (open ? ' is-open' : '') + '" data-act="tok" data-i="' + i + '" aria-label="' + (open ? esc(k.core) : '‘' + esc(ch[0]) + '’로 시작하는 낱말 열기') + '">' +
+        '<span class="f">' + esc(ch[0]) + '</span><span class="r">' + esc(ch.slice(1).join('')) + '</span></button>' + esc(k.tail);
+    } else {
+      h = '<button type="button" class="tok is-hid' + (open ? ' is-open' : '') + '" data-act="tok" data-i="' + i + '" aria-label="' + (open ? esc(k.core) : '가려진 낱말 열기') + '">' +
+        '<span class="c">' + esc(k.core) + '</span></button>' + esc(k.tail);
+    }
+    (lines[k.p] = lines[k.p] || []).push(h);
+  });
+  return lines.map(function(l){ return '<span class="ph">' + l.join(' ') + '</span>'; }).join('');
+}
+function memState(x){
+  var total = 0, opened = 0;
+  memTokens(x).forEach(function(k, i){ if (isHidden(k, S.level, x)) { total++; if (S.opened[i]) opened++; } });
+  return { total:total, opened:opened };
+}
+function memHint(x){
+  var st = memState(x);
+  if (!S.level) return '단계를 골라 구절을 가려 보세요.';
+  if (st.total && st.opened >= st.total) return '모두 열어 보았어요. 한 단계 더 가려 볼까요?';
+  if (S.level === 3) return '첫 글자를 보고 떠올려 보세요.';
+  return '밑줄 칸을 누르면 낱말이 열립니다.';
+}
+var LV = [['1단계', '조금 가리기'], ['2단계', '많이 가리기'], ['3단계', '다 가리기']];
+function cardMem(x){
+  return '<div class="paper card">' + bandHTML(x, '암송 카드', 2) +
+    '<div class="body"><p class="lab mem-hint" aria-live="polite">' + memHint(x) + '</p>' +
+    '<div class="fit mem" data-fit="mem"><div class="in">' + memVerseHTML(x) + '</div></div>' +
+    '<p class="cite">' + esc(x.cite_short) + '</p>' +
+    '<div class="memctl"><div class="levels" role="group" aria-label="가리기 단계">' + LV.map(function(l, i){
+      return '<button type="button" class="lv" data-act="level" data-lv="' + (i + 1) + '" aria-pressed="' + (S.level === i + 1) + '"><span class="n">' + l[0] + '</span><span>' + l[1] + '</span></button>';
+    }).join('') + '</div>' +
+    '<div class="memfoot"><span class="opened">열어 본 낱말 <b class="oc">' + memState(x).opened + '</b>개</span>' +
+    '<button type="button" class="btn ghost" data-act="mem-reset" aria-label="처음부터 — 가리기를 모두 풀기">' + ic('reset') + '처음부터</button></div></div>' +
+    '</div></div>';
+}
+function refreshMem(){
+  var x = D.days[S.d - 1], card = $$('.slide', app)[1]; if (!card) return;
+  $('.mem .in', card).innerHTML = memVerseHTML(x);
+  $$('.lv', card).forEach(function(b){ b.setAttribute('aria-pressed', String(+b.getAttribute('data-lv') === S.level)); });
+  refreshMemCount();
+}
+function refreshMemCount(){
+  var x = D.days[S.d - 1], card = $$('.slide', app)[1]; if (!card) return;
+  $('.oc', card).textContent = memState(x).opened;
+  $('.mem-hint', card).textContent = memHint(x);
+}
+
+function cardMedi(x){
+  return '<div class="paper card medi">' + bandHTML(x, '묵상 카드', 3) +
+    '<div class="body"><h2 class="ttl2"><span>' + esc(x.title_line1) + '</span><span>' + esc(x.title_line2) + '</span></h2>' +
+    '<div class="cols" tabindex="0" aria-label="묵상 글 — 위아래로 넘겨 읽으세요"><div class="txt" tabindex="0" aria-label="묵상 글">' +
+      '<p class="sub">' + esc(x.subhead) + '</p><p>' + esc(x.med_p1) + '</p><p>' + esc(x.med_p2) + '</p></div>' +
+      '<div class="apply"><p class="lab">오늘의 적용</p><h3>' + esc(x.app_headline) + '</h3><ol>' +
+      '<li><i>1</i><span>' + esc(x.q1) + '</span></li><li><i>2</i><span>' + esc(x.q2) + '</span></li></ol></div>' +
+    '</div></div></div>';
+}
+
+function stampHTML(x, pop){
+  return '<div class="stamp' + (pop ? ' pop' : '') + '" aria-hidden="true"><span>마음에<br>담았어요<small>' + esc(x.cite_short) + '</small></span></div>';
+}
+function prayActHTML(x, on){
+  if (!on) return '<button type="button" class="btn pri" data-act="stamp" data-focus>' + ic('check') + '이 구절을 마음에 담았어요</button>';
+  var nx = S.d < 5 ? '<button type="button" class="btn pri" data-act="next-day" data-focus>' + esc(WK[D.days[S.d].weekday] || '') + ' 카드로' + ic('right') + '</button>'
+                   : '<button type="button" class="btn pri" data-act="review" data-focus aria-label="다섯 구절 복습하기">' + ic('shuffle') + '복습하기</button>';
+  return '<p class="done-msg">' + esc(wk(x)) + ' 구절을 마음에 담았습니다.</p><div class="row">' +
+    '<button type="button" class="btn" data-act="unstamp">도장 지우기</button>' + nx + '</div>';
+}
+function cardPray(x){
+  var on = !!stamps[S.d] || S.preview === S.d;
+  var lines = String(x.prayer || '').split('\n').map(function(l){ return '<span class="pl">' + esc(l) + '</span>'; }).join('');
+  return '<div class="paper card pray">' + bandHTML(x, '기도 카드', 4) +
+    '<div class="body"><p class="lab">오늘의 기도</p>' +
+    '<div class="pray-area' + (on ? ' is-stamped' : '') + '"><div class="fit prayer" data-fit="pray"><div class="in">' + lines + '<span class="amen">아멘.</span></div></div>' +
+    (on ? stampHTML(x, false) : '') + '</div>' +
+    '<div class="pray-act' + (on ? ' done' : '') + '">' + prayActHTML(x, on) + '</div></div></div>';
+}
+function setStamp(on){
+  var x = D.days[S.d - 1], card = $$('.slide', app)[3]; if (!card) return;
+  if (on) stamps[S.d] = 1; else { delete stamps[S.d]; if (S.preview === S.d) S.preview = 0; }
+  saveStamps();
+  var area = $('.pray-area', card), old = $('.stamp', area);
+  if (old) old.parentNode.removeChild(old);
+  area.classList.toggle('is-stamped', on);
+  if (on) area.insertAdjacentHTML('beforeend', stampHTML(x, !reduced()));
+  var act = $('.pray-act', card);
+  act.classList.toggle('done', on);
+  act.innerHTML = prayActHTML(x, on);
+  fitEl($('.prayer', card));
+  var t = $('[data-focus]', act) || $('.btn', act); if (t) t.focus({ preventScroll:true });
+}
+
+function renderDay(d, s){
+  var x = D.days[d - 1];
+  S.view = 'day'; S.d = d; S.card = 0; S.flipped = false; S.level = 0; S.opened = {}; S.preview = 0;
+  document.body.className = 'v-day';
+  var m = /^([1-4])(f|a|b|c|done)?$/.exec(s), t = m ? (m[2] || '') : '';
+  if (m) {
+    S.card = +m[1] - 1;
+    if (m[1] === '1' && t === 'f') S.flipped = true;
+    if (m[1] === '2') S.level = { a:1, b:2, c:3 }[t] || 0;
+    if (m[1] === '4' && t === 'done') S.preview = d;
+  }
+  if (S.card === 1 && t === 'c') {
+    var c = 0;
+    memTokens(x).forEach(function(k, i){ if (c < 2 && isHidden(k, 3, x)) { S.opened[i] = 1; c++; } });
+  }
+  var cards = [cardWord(x), cardMem(x), cardMedi(x), cardPray(x)];
+  app.innerHTML = '<div class="view dayview day-' + d + (S.enter || '') + '">' +
+    '<header class="topbar"><button type="button" class="iconbtn" data-act="home" aria-label="카드 더미로 돌아가기">' + ic('stack') + '<span>카드 더미</span></button>' +
+    '<div class="ttl">' + esc(wk(x)) + '<small>' + esc(x.label) + '</small></div><div class="pos" aria-live="polite"></div></header>' +
+    '<div class="stage" role="region" aria-roledescription="카드 넘기기" aria-label="' + esc(wk(x)) + ' 카드 네 장 — 옆으로 넘기세요"><div class="track">' +
+    cards.map(function(h, i){ return '<article class="slide" data-i="' + i + '" aria-roledescription="카드" aria-label="' + (i + 1) + ' / 4 ' + NAMES[i] + '">' + h + '</article>'; }).join('') +
+    '</div></div>' +
+    '<nav class="bottombar" aria-label="카드 넘기기"><button type="button" class="btn nav" data-act="prev" aria-label="이전 카드">' + ic('left') + '<span>이전</span></button>' +
+    '<div class="dots">' + NAMES.map(function(n, i){ return '<button type="button" class="dot" data-act="to" data-i="' + i + '" aria-label="' + (i + 1) + '번째 카드 — ' + n + '"><span></span></button>'; }).join('') + '</div>' +
+    '<button type="button" class="btn nav" data-act="next" aria-label="다음 카드"><span class="nx">다음</span>' + ic('right') + '</button></nav>' +
+    '</div>';
+  layout(true);
+  fitAll();
+  bindSwipe($('.stage', app), $('.track', app));
+}
+function layout(noAnim){
+  var stage = $('.dayview .stage', app), track = $('.track', app); if (!stage || !track) return;
+  var sl = track.children, cw = sl[0].offsetWidth, gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+  var x = (stage.clientWidth - cw) / 2 - S.card * (cw + gap);
+  if (noAnim) track.classList.add('no-anim');
+  track.style.transform = 'translateX(' + x + 'px)';
+  S.baseX = x;
+  for (var i = 0; i < sl.length; i++) {
+    var cur = i === S.card;
+    sl[i].classList.toggle('is-current', cur);
+    if (cur) sl[i].removeAttribute('inert'); else sl[i].setAttribute('inert', '');
+  }
+  if (noAnim) { void track.offsetWidth; requestAnimationFrame(function(){ requestAnimationFrame(function(){ track.classList.remove('no-anim'); }); }); }
+  var pos = $('.pos', app); if (pos) pos.textContent = (S.card + 1) + ' / 4';
+  $$('.dot', app).forEach(function(b, i){ b.setAttribute('aria-current', String(i === S.card)); });
+  var pv = $('[data-act="prev"]', app); if (pv) pv.disabled = S.card === 0;
+  var nx = $('[data-act="next"]', app);
+  if (nx) {
+    var lastCard = S.card === 3;
+    $('.nx', nx).textContent = lastCard ? (S.d < 5 ? '다음 날' : '복습') : '다음';
+    nx.setAttribute('aria-label', lastCard ? (S.d < 5 ? '다음 날 카드로' : '다섯 구절 복습으로') : '다음 카드');
+  }
+}
+function toCard(i){ i = Math.max(0, Math.min(3, i)); if (i === S.card) { layout(); return; } S.card = i; layout(); }
+function next(){ if (S.card < 3) toCard(S.card + 1); else if (S.d < 5) go(S.d + 1, '', true); else go(6, '', true); }
+function prev(){ if (S.card > 0) toCard(S.card - 1); }
+function bindSwipe(stage, track){
+  var st = null;
+  stage.addEventListener('pointerdown', function(e){
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    st = { x:e.clientX, y:e.clientY, id:e.pointerId, drag:false };
+  });
+  stage.addEventListener('pointermove', function(e){
+    if (!st || e.pointerId !== st.id) return;
+    var dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (!st.drag) {
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        st.drag = true; track.classList.add('no-anim');
+        try { stage.setPointerCapture(e.pointerId); } catch (er) {}
+      } else return;
+    }
+    var edge = (S.card === 0 && dx > 0) || (S.card === 3 && dx < 0);
+    track.style.transform = 'translateX(' + (S.baseX + (edge ? dx * .3 : dx)) + 'px)';
+  });
+  function end(e){
+    if (!st || e.pointerId !== st.id) return;
+    var dx = e.clientX - st.x, was = st.drag; st = null;
+    if (!was) return;
+    suppressAt = Date.now();
+    track.classList.remove('no-anim');
+    var lim = Math.min(80, stage.clientWidth * .12);
+    if (dx < -lim && S.card < 3) S.card++;
+    else if (dx > lim && S.card > 0) S.card--;
+    layout();
+  }
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', function(){ if (st) { st = null; track.classList.remove('no-anim'); layout(); } });
+}
+
+/* 다섯 구절 복습 */
+function shuffle(a){ for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+function renderReview(s){
+  S.view = 'review'; S.d = 6; document.body.className = 'v-review';
+  S.rv = { q:shuffle([1, 2, 3, 4, 5]), done:[], flipped:false };
+  if (s === '1f') S.rv.flipped = true;
+  if (s === 'end') { S.rv.done = S.rv.q.slice(); S.rv.q = []; }
+  drawReview();
+}
+function drawReview(){
+  var R = S.rv, cur = R.q[0], x = cur ? D.days[cur - 1] : null, f = R.flipped, n = R.q.length;
+  var gh = '';
+  for (var g = 1; g <= Math.min(3, Math.max(0, n - 1)); g++) gh += '<div class="ghost gh' + g + '"></div>';
+  var card;
+  if (x) {
+    card = '<div class="flip' + (f ? ' is-flipped' : '') + '"><div class="flip-inner">' +
+      '<div class="face front paper card"' + (f ? ' inert' : '') + '><div class="band"><span class="wk">복습 카드</span><span class="no">남은 카드 ' + n + '장</span></div>' +
+        '<div class="body" data-act="rv-flip"><div class="rv-front"><p class="lab">이 구절을 떠올려 보세요</p>' +
+        '<p class="big fitw">' + esc(x.cite_short) + '</p><p class="ow">' + esc(x.one_word) + '</p>' +
+        '<p class="lab">소리 내어 외운 뒤, 카드를 눌러 확인하세요.</p></div></div></div>' +
+      '<div class="face back paper card"' + (f ? '' : ' inert') + '><div class="band"><span class="wk">' + esc(wk(x)) + '</span><span>' + esc(x.one_word) + '</span><span class="no">' + esc(x.cite_short) + '</span></div>' +
+        '<div class="body" data-act="rv-flip"><div class="fit verse" data-fit="rv"><div class="in">' + phrasesHTML(x) + '</div></div>' +
+        '<p class="cite">' + esc(x.scripture_cite) + '</p></div></div>' +
+      '</div></div>';
+  } else {
+    card = '<div class="flip"><div class="paper card end"><div class="band"><span class="wk">복습</span><span>다섯 구절</span></div>' +
+      '<div class="body"><div class="in"><div class="stamp' + (S.popEnd && !reduced() ? ' pop' : '') + '" aria-hidden="true"><span>마음에<br>담았어요<small>다섯 구절</small></span></div>' +
+      '<h2>다섯 구절을 모두 마음에 담았습니다</h2><p class="lab">주일 말씀 중에서</p><p class="wq">' + esc(D.week_quote) + '</p></div></div></div></div>';
+  }
+  var dots = D.days.map(function(d, i){ var ok = R.done.indexOf(i + 1) >= 0; return '<span class="day-' + (i + 1) + (ok ? ' ok' : '') + '" title="' + esc(d.weekday) + '"></span>'; }).join('');
+  var btns;
+  if (!x) btns = '<button type="button" class="btn" data-act="rv-restart">' + ic('again') + '다시 복습하기</button><button type="button" class="btn pri" data-act="home" data-focus>' + ic('stack') + '카드 더미로</button>';
+  else if (!f) btns = '<button type="button" class="btn pri" data-act="rv-flip" data-focus>' + ic('flip') + '구절 확인하기</button>';
+  else btns = '<button type="button" class="btn" data-act="rv-again">' + ic('again') + '한 번 더</button><button type="button" class="btn pri" data-act="rv-ok" data-focus>' + ic('check') + '기억났어요</button>';
+  app.innerHTML = '<div class="view review' + (x ? ' day-' + cur : '') + (S.enter || '') + '">' +
+    '<header class="topbar"><button type="button" class="iconbtn" data-act="home" aria-label="카드 더미로 돌아가기">' + ic('stack') + '<span>카드 더미</span></button>' +
+    '<div class="ttl">다섯 구절 복습</div><div class="pos" aria-live="polite">기억 ' + R.done.length + ' / 5</div></header>' +
+    '<div class="stage rv-stage"><div class="rv-box">' + gh + card + '</div></div>' +
+    '<div class="rv-bar"><div class="rv-dots" role="img" aria-label="기억한 구절 ' + R.done.length + '개">' + dots + '</div>' +
+    '<div class="rv-btns">' + btns + '</div></div></div>';
+  fitAll();
+}
+function rvFlip(){
+  var R = S.rv; if (!R || !R.q.length) return;
+  R.flipped = !R.flipped;
+  var had = app.contains(document.activeElement) && document.activeElement.closest('.rv-btns');
+  setFlip($('.rv-box > .flip', app), R.flipped);
+  var x = D.days[R.q[0] - 1];
+  $('.rv-btns', app).innerHTML = R.flipped
+    ? '<button type="button" class="btn" data-act="rv-again">' + ic('again') + '한 번 더</button><button type="button" class="btn pri" data-act="rv-ok" data-focus>' + ic('check') + '기억났어요</button>'
+    : '<button type="button" class="btn pri" data-act="rv-flip" data-focus>' + ic('flip') + '구절 확인하기</button>';
+  if (had) { var t = $('.rv-btns [data-focus]', app); if (t) t.focus({ preventScroll:true }); }
+  if (R.flipped && x) fitEl($('.rv-box .fit', app));
+}
+function rvAnswer(ok){
+  var R = S.rv; if (!R || !R.q.length || busy) return;
+  busy = true;
+  var box = $('.rv-box', app);
+  var done = function(){
+    var id = R.q.shift();
+    if (ok) R.done.push(id); else R.q.push(id);
+    R.flipped = false; busy = false; S.enter = ''; S.popEnd = !R.q.length;
+    drawReview(); S.popEnd = false;
+    var t = $('.rv-btns [data-focus]', app); if (t) t.focus({ preventScroll:true });
+  };
+  if (reduced()) { done(); return; }
+  box.classList.add(ok ? 'leave-ok' : 'leave-again');
+  setTimeout(done, 330);
+}
+
+/* 인쇄용 — 다섯 날을 차례로 */
+function buildPrint(){
+  var h = '<h1>' + esc(D.cover_line1) + ' ' + esc(D.cover_line2) + '</h1><p>' + esc(D.series) + ' · ' + esc(D.sermon_title) + '</p><p>' + esc(D.cover_intro) + '</p>';
+  D.days.forEach(function(x){
+    h += '<section class="pday"><h2>' + esc(wk(x)) + ' · ' + esc(x.label) + '</h2>' +
+      '<p class="pv">' + esc(x.scripture) + ' (' + esc(x.scripture_cite) + ')</p>' +
+      '<p class="pl">주일 말씀 중에서</p><p>' + esc(x.sermon_quote) + '</p><p><b>' + esc(x.key1) + ' ' + esc(x.key2) + '</b></p>' +
+      '<p class="pl">묵상</p><p><b>' + esc(x.title_line1) + ' ' + esc(x.title_line2) + '</b></p><p>' + esc(x.med_p1) + '</p><p>' + esc(x.med_p2) + '</p>' +
+      '<p class="pl">' + esc(x.app_headline) + '</p><p>1. ' + esc(x.q1) + '</p><p>2. ' + esc(x.q2) + '</p>' +
+      '<p class="pl">기도</p><p>' + esc(x.prayer).replace(/\n/g, '<br>') + '<br>아멘.</p></section>';
+  });
+  h += '<p class="pl">주일 말씀 중에서</p><p>' + esc(D.week_quote) + '</p>';
+  var el = document.getElementById('print'); if (el) el.innerHTML = h;
+}
+
+/* 누르기 · 키보드 */
+document.addEventListener('click', function(e){
+  if (Date.now() - suppressAt < 400) { e.preventDefault(); e.stopPropagation(); return; }
+  var pal = e.target.closest('[data-pal]');
+  if (pal) { pickPalette(pal.getAttribute('data-pal')); return; }
+  var el = e.target.closest('[data-act]');
+  if (!el || !app.contains(el)) {
+    var stage = e.target.closest('.dayview .stage');
+    if (stage) {
+      var sl = $$('.slide', app);
+      for (var i = 0; i < sl.length; i++) { var r = sl[i].getBoundingClientRect(); if (i !== S.card && e.clientX >= r.left && e.clientX <= r.right) { toCard(i); break; } }
+    }
+    return;
+  }
+  var a = el.getAttribute('data-act');
+  switch (a) {
+    case 'open': go(+el.getAttribute('data-d'), '', true); break;
+    case 'home': go(0, '', true); break;
+    case 'review': go(6, '', true); break;
+    case 'cover-flip': S.coverFlipped = !S.coverFlipped; setFlip($('.cover', app), S.coverFlipped); break;
+    case 'flip-word':
+      if (e.target.closest('.btn') && e.target.closest('.btn') !== el) return;
+      S.flipped = !S.flipped; setFlip($('.slide .flip', app), S.flipped); break;
+    case 'prev': prev(); break;
+    case 'next': next(); break;
+    case 'to': toCard(+el.getAttribute('data-i')); break;
+    case 'level': var lv = +el.getAttribute('data-lv'); S.level = lv; S.opened = {}; refreshMem(); break;
+    case 'mem-reset': S.level = 0; S.opened = {}; refreshMem(); break;
+    case 'tok':
+      var ti = +el.getAttribute('data-i');
+      if (!S.opened[ti]) {
+        S.opened[ti] = 1; el.classList.add('is-open');
+        var k = memTokens(D.days[S.d - 1])[ti]; if (k) el.setAttribute('aria-label', k.core);
+        refreshMemCount();
+      }
+      break;
+    case 'stamp': setStamp(true); break;
+    case 'unstamp': setStamp(false); break;
+    case 'next-day': go(Math.min(5, S.d + 1), '', true); break;
+    case 'rv-flip': rvFlip(); break;
+    case 'rv-ok': rvAnswer(true); break;
+    case 'rv-again': rvAnswer(false); break;
+    case 'rv-restart': go(6, '', true); break;
+  }
+});
+document.addEventListener('keydown', function(e){
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (S.view === 'day') {
+    if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); prev(); }
+  }
+});
+var rz = 0;
+window.addEventListener('resize', function(){
+  clearTimeout(rz);
+  rz = setTimeout(function(){ if (S.view === 'day') layout(true); fitAll(); }, 120);
+});
+window.addEventListener('hashchange', function(){ onHash(false); });
+
+buildPrint();
+buildProto();
+onHash(true);
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(function(){ fitAll(); if (S.view === 'day') layout(true); });
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function(){ fitAll(); });
+}
+})();
+
+</script>
+</body>
+</html>

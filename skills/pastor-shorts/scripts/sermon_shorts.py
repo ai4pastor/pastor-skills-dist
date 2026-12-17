@@ -7,9 +7,10 @@
     PY scripts/sermon_shorts.py transcript --project 폴더 [--from 12:30 --to 14:00] [--words]
     PY scripts/sermon_shorts.py pauses --project 폴더 --from 24:24 --to 25:37 [--remove "뺄 말" ...]
     PY scripts/sermon_shorts.py frame --project 폴더 --at 25:15 [--grid]
-    PY scripts/sermon_shorts.py preview --clip 폴더/clips/01.json
-    PY scripts/sermon_shorts.py render --clip 폴더/clips/01.json --design 1|2|3|4|all
+    PY scripts/sermon_shorts.py preview --clip 폴더/clips/01.json [--design 액자,큰글자|all] [--palette 2] [--palettes]
+    PY scripts/sermon_shorts.py render --clip 폴더/clips/01.json [--design 액자|all] [--palette 1|2|3|색 이름]
     PY scripts/sermon_shorts.py compare --clip 폴더/clips/01.json
+    PY scripts/sermon_shorts.py draft-cues --clip 폴더/clips/02.json      # 롱폼 자막 초안(쉼·문장부호로 나눈 줄)
     PY scripts/sermon_shorts.py validate --video 결과.mp4 [--title ...] [--hashtags "#a #b"] [--has-music]
 
 원본 영상은 읽기만 한다. 결과 파일은 덮어쓰지 않는다(같은 이름이면 _2, _3 …). 출력은 JSON.
@@ -399,7 +400,7 @@ def extract_frame(src: Path, at: float, dest: Path) -> Path:
 
 def cmd_frame(a) -> None:
     from PIL import Image, ImageDraw
-    import shorts_design as sd
+    from motion import core
     at = seconds(a.at)
     if a.video:  # 결과 영상 확인용
         src = Path(a.video).expanduser()
@@ -415,7 +416,7 @@ def cmd_frame(a) -> None:
         im = Image.open(dest).convert("RGB")
         d = ImageDraw.Draw(im)
         step = 100 if im.width <= 2000 else 200
-        f = sd.font("sans_sb", 26 if im.width <= 2000 else 48)
+        f = core.font("sans_sb", 26 if im.width <= 2000 else 48)
         for x in range(0, im.width, step):
             d.line([(x, 0), (x, im.height)], fill=(255, 220, 0), width=2)
             d.text((x + 4, 4), str(x), fill=(255, 220, 0), font=f)
@@ -434,31 +435,72 @@ def clip_paths(clip_path: Path):
     return clip, project
 
 
+def motion_ctx(clip, project, master, words, timed, fmt):
+    """렌더·미리보기가 함께 쓰는 자료 — 줄마다 낱말 시간까지."""
+    from motion import core, OUTRO
+    mv = probe(master)
+    cues = core.words_for_cues(timed, words, clip.get("highlight", []))
+    dur = mv["duration"]
+    outro = OUTRO[fmt]
+    if fmt == "shorts" and dur + outro > SHORTS_MAX_SECONDS:
+        outro = max(0.0, SHORTS_MAX_SECONDS - dur - 0.1)
+    return core.Ctx(clip, cues, dur, (mv["width"], mv["height"]), mv.get("fps") or 30, outro)
+
+
+def chosen_designs(a, clip, fmt):
+    """--design·--palette(없으면 clip 의 design·palette) → [(형식, 색 번호)]."""
+    import motion
+    spec = a.design or clip.get("design") or "all"
+    pal = a.palette if a.palette is not None else clip.get("palette")
+    out_list = []
+    for key, p in motion.resolve(spec, fmt):
+        out_list.append((key, p if p is not None else motion.palette_index(key, pal)))
+    return out_list
+
+
 def cmd_preview(a) -> None:
     from PIL import Image
-    import shorts_design as sd
+    import motion
+    from motion import core
     clip_path = Path(a.clip).expanduser()
     clip, project = clip_paths(clip_path)
-    src = Path(clip["source"])
-    s, e = clip["keep"][0]
-    at = seconds(a.at) if a.at else (s + e) / 2
-    frame = Image.open(extract_frame(src, at, project / "work" / clip["id"] / "preview_frame.png")).convert("RGB")
-    sample = a.caption or (clip.get("cues") or ["자막 예시 문장입니다"])[0]
-    stills, labels = [], []
-    for key, (short, label) in sd.DESIGNS.items():
-        img = sd.compose_still(key, frame, clip["meta"], clip["focus"], sample, clip.get("highlight", []),
-                               clip.get("window_height_ratio", 0.555))
-        dest = project / "designs" / f"{clip['id']}_시안{key}_{short}.png"
-        img.convert("RGB").save(dest)
-        stills.append(img)
-        labels.append(f"시안 {key} · {label}")
-    plain = project / "designs" / f"{clip['id']}_시안비교.png"
-    ui = project / "designs" / f"{clip['id']}_시안비교_유튜브화면.png"
-    sd.sheet(stills, labels, plain)
-    sd.sheet([sd.shorts_ui(x, title=clip["meta"].get("title", "")) for x in stills],
-             [x + " (유튜브 화면)" for x in labels], ui)
-    out({"ok": True, "comparison": str(plain), "comparison_with_youtube_ui": str(ui),
-         "each": [str(project / "designs" / f"{clip['id']}_시안{k}_{v[0]}.png") for k, v in sd.DESIGNS.items()]})
+    fmt = clip.get("format", "shorts")
+    work = project / "work" / clip["id"]
+    work.mkdir(parents=True, exist_ok=True)
+    master = render_master(clip, work)
+    words = words_through_keep(transcript_words(project), clip["keep"])
+    timed, _, _ = align(clip["cues"], words)
+    ctx = motion_ctx(clip, project, master, words, timed, fmt)
+    picks = chosen_designs(a, clip, fmt)
+    if a.palettes:  # 한 형식의 색 3가지 비교
+        key = picks[0][0]
+        picks = [(key, i) for i in range(len(motion.design_class(key).palettes))]
+    scenes = ctx.scene_times()
+    frames = {}
+    for name, T in scenes.items():
+        vt = min(T, ctx.dur - 0.3)  # 끝 화면은 마지막 장면에 멈춘 영상 — 영상 끝에 너무 붙으면 프레임이 안 나온다
+        frames[name] = Image.open(extract_frame(master, vt, work / f"scene_{name}.png")).convert("RGB")
+    rows, rows_ui, labels = [], [], []
+    for key, p in picks:
+        D = motion.design_class(key)(ctx, p)
+        row = [D.frame(T, frames[name]) for name, T in scenes.items()]
+        rows.append(row)
+        rows_ui.append([core.youtube_ui(im, clip["meta"].get("channel") or "@채널이름",
+                                        clip["meta"].get("title", "")) for im in row])
+        labels.append(f"{key}\n{D.palettes[p]['name']}")
+    designs = project / "designs"
+    designs.mkdir(parents=True, exist_ok=True)
+    tag = "_색비교" if a.palettes else ""
+    plain = unique(designs / f"{clip['id']}_미리보기{tag}.png", True)
+    ui = unique(designs / f"{clip['id']}_미리보기{tag}_유튜브화면.png", True)
+    cell = 300 if fmt == "shorts" else 480
+    motion.grid_sheet(rows, list(scenes), labels, plain, cell)
+    motion.grid_sheet(rows_ui, list(scenes), labels, ui, cell)
+    out({"ok": True, "preview": str(plain), "preview_with_youtube_ui": str(ui),
+         "designs": [{"design": k, "palette": motion.design_class(k).palettes[p]["name"]} for k, p in picks],
+         "scenes": {k: round(v, 2) for k, v in scenes.items()},
+         "palettes": {k: [x["name"] for x in motion.design_class(k).palettes] for k, _ in picks},
+         "note": "미리보기는 원본 대본 시간으로 그렸습니다. 렌더 때는 완성 구간을 다시 인식해 시간을 맞춥니다."})
 
 
 # ---------- 렌더 ----------
@@ -525,90 +567,28 @@ def align(cues: list[str], words: list[dict]):
 
 
 def words_through_keep(words, keep):
-    """원본 대본 단어 시간을 잘라 붙인 타임라인 시간으로 옮긴다 (--no-recheck 용)."""
-    out_words, offset = [], 0.0
+    """원본 대본 단어 시간을 잘라 붙인 타임라인 시간으로 옮긴다 (미리보기·--no-recheck·draft-cues 용).
+
+    낱말마다 가장 많이 겹치는 구간에 넣는다 — 대본 낱말 시간은 쉼에 걸쳐 잡히기도 해서(가운데가 구간 밖),
+    겹침이 0.15초 또는 낱말 길이의 30% 이상이면 들어간 말로 본다.
+    """
+    starts, offset = [], 0.0
     for s, e in keep:
-        for w in words:
-            if s - 0.05 <= w["start"] and w["end"] <= e + 0.05:
-                out_words.append({"word": w["word"], "start": w["start"] - s + offset, "end": w["end"] - s + offset})
+        starts.append(offset)
         offset += e - s
+    out_words = []
+    for w in words:
+        best, bi = 0.0, -1
+        for i, (s, e) in enumerate(keep):
+            ov = min(e, w["end"]) - max(s, w["start"])
+            if ov > best:
+                best, bi = ov, i
+        dur = max(1e-3, w["end"] - w["start"])
+        if bi >= 0 and best >= min(0.15, 0.3 * dur):
+            s, e = keep[bi]
+            ws, we = max(s, w["start"]), min(e, w["end"])
+            out_words.append({"word": w["word"], "start": ws - s + starts[bi], "end": we - s + starts[bi]})
     return out_words
-
-
-def render_design(key, clip, master, cues, work, dest):
-    from PIL import Image, ImageDraw
-    import shorts_design as sd
-    L = sd.layers(key, clip["meta"])
-    tdir = work / f"t{key}"
-    tdir.mkdir(parents=True, exist_ok=True)
-    mv = probe(master)
-    dur, fps = mv["duration"], mv.get("fps") or 30
-    src_w, src_h = mv["width"], mv["height"]
-    inputs, graph, idx = ["-i", str(master)], [], 1
-
-    def add_png(img, loop=False):
-        nonlocal idx
-        p = tdir / f"layer_{idx}.png"
-        img.save(p)
-        inputs.extend((["-loop", "1", "-t", f"{dur:.3f}"] if loop else []) + ["-i", str(p)])
-        idx += 1
-        return idx - 1
-
-    bounds, t = [], 0.0
-    for s, e in clip["keep"]:
-        bounds.append((t, t + (e - s)))
-        t += e - s
-    win, focus = L["win"], clip["focus"]
-    ratio = clip.get("window_height_ratio", 0.555)
-    crops = sd.window_crops(src_w, src_h, win["w"], win["h"], focus, ratio) if win else \
-        sd.fullbleed_crops(src_w, src_h, focus)
-    tw, th = (win["w"], win["h"]) if win else (sd.W, sd.H)
-    n = len(bounds)
-    graph.append(f"[0:v]split={n + (1 if L['moving_bg'] else 0)}" + "".join(f"[s{i}]" for i in range(n)) +
-                 ("[sbg]" if L["moving_bg"] else ""))
-    for i, (a0, b0) in enumerate(bounds):
-        cw, ch, cx, cy = crops[i % 2]
-        graph.append(f"[s{i}]trim=start={a0:.3f}:end={b0:.3f},setpts=PTS-STARTPTS,crop={cw}:{ch}:{cx}:{cy},"
-                     f"scale={tw}:{th}:flags=lanczos,setsar=1[w{i}]")
-    graph.append("".join(f"[w{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[win]")
-    if L["bg"] is not None:
-        b = add_png(L["bg"])
-        graph.append(f"color=c=black:s={sd.W}x{sd.H}:r={fps:g}:d={dur:.3f}[base];[base][{b}:v]overlay=0:0[bg]")
-        last = "bg"
-    elif L["moving_bg"]:
-        cw, ch, cx, cy = sd.fullbleed_crops(src_w, src_h, focus)[0]
-        graph.append(f"[sbg]crop={cw}:{ch}:{cx}:{cy},scale=270:480,gblur=sigma=11,scale={sd.W}:{sd.H},"
-                     f"eq=brightness=-0.05:saturation=0.85,setsar=1[blur]")
-        last = "blur"
-        if L["under"] is not None:
-            u = add_png(L["under"])
-            graph.append(f"[blur][{u}:v]overlay=0:0[under]")
-            last = "under"
-    else:
-        last = "win"
-    if win:
-        srcv = "win"
-        if win["r"] > 0:
-            mask = Image.new("L", (win["w"], win["h"]), 0)
-            ImageDraw.Draw(mask).rounded_rectangle([0, 0, win["w"] - 1, win["h"] - 1], radius=win["r"], fill=255)
-            mk = add_png(mask, loop=True)
-            graph.append(f"[win]format=yuva420p[wa];[{mk}:v]format=gray[mk];[wa][mk]alphamerge[winA]")
-            srcv = "winA"
-        graph.append(f"[{last}][{srcv}]overlay={win['x']}:{win['y']}[v1]")
-        last = "v1"
-    o = add_png(L["over"])
-    graph.append(f"[{last}][{o}:v]overlay=0:0[v2]")
-    last = "v2"
-    for k, c in enumerate(cues):
-        p = tdir / f"cap_{k:02d}.png"
-        sd.caption_image(c["text"], clip.get("highlight", []), L["cap"]).save(p)
-        inputs += ["-i", str(p)]
-        graph.append(f"[{last}][{idx}:v]overlay=0:0:enable='between(t,{c['start']:.3f},{c['end']:.3f})'[c{k}]")
-        last = f"c{k}"
-        idx += 1
-    run_ff([*inputs, "-filter_complex", ";".join(graph), "-map", f"[{last}]", "-map", "0:a", "-t", f"{dur:.3f}",
-            "-r", f"{fps:g}", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-            "-c:a", "copy", "-movflags", "+faststart", str(dest)])
 
 
 def loudness(path: Path) -> dict:
@@ -625,12 +605,14 @@ def srt_time(t: float) -> str:
 
 
 def cmd_render(a) -> None:
-    import shorts_design as sd
+    import motion
     clip_path = Path(a.clip).expanduser()
     clip, project = clip_paths(clip_path)
     for key in ("id", "source", "keep", "focus", "meta", "cues", "output_name"):
         if key not in clip:
             raise SystemExit(f"clip 에 '{key}' 가 없습니다.")
+    fmt = clip.get("format", "shorts")
+    picks = chosen_designs(a, clip, fmt)
     work = project / "work" / clip["id"]
     work.mkdir(parents=True, exist_ok=True)
     master = render_master(clip, work)
@@ -640,57 +622,147 @@ def cmd_render(a) -> None:
     else:
         words = [w for s in whisper(load_audio(master), "turbo", None)["segments"] for w in s["words"]]
         recheck = "완성 구간 재인식"
-    cues, ratio, diffs = align(clip["cues"], words)
-    save_json(work / "alignment.json", {"ratio": ratio, "diffs": diffs, "cues": cues, "method": recheck})
-    keys = list(sd.DESIGNS) if a.design == "all" else [d.strip() for d in a.design.split(",")]
-    shorts = project / "shorts"
-    results = []
-    for key in keys:
-        short = sd.DESIGNS[key][0]
-        dest = unique(shorts / f"{clip['output_name']}_시안{key}_{short}.mp4", a.replace)
-        render_design(key, clip, master, cues, work, dest)
+    timed, ratio, diffs = align(clip["cues"], words)
+    ctx = motion_ctx(clip, project, master, words, timed, fmt)
+    save_json(work / "alignment.json", {"ratio": ratio, "diffs": diffs, "cues": ctx.cues, "method": recheck})
+    folder = project / ("shorts" if fmt == "shorts" else "long")
+    folder.mkdir(parents=True, exist_ok=True)
+    results, timings = [], []
+    for key, p in picks:
+        pal = motion.design_class(key).palettes[p]["name"].replace(" ", "")
+        dest = unique(folder / f"{clip['output_name']}_{key}_{pal}.mp4", a.replace)
+        info = motion.render(key, p, ctx, master, dest, ffmpeg())
         results.append(str(dest))
-    srt = unique(shorts / f"{clip['output_name']}.srt", a.replace)
-    with open(srt, "w", encoding="utf-8") as f:
-        for i, c in enumerate(cues, start=1):
-            f.write(f"{i}\n{srt_time(c['start'])} --> {srt_time(c['end'])}\n{c['text']}\n\n")
+        timings.append({"design": key, "palette": pal, "render_seconds": info["seconds"]})
+    body = "".join(f"{i}\n{srt_time(c['start'])} --> {srt_time(c['end'])}\n{c['text']}\n\n"
+                   for i, c in enumerate(ctx.cues, start=1))
+    srt = folder / f"{clip['output_name']}.srt"
+    if not (srt.exists() and srt.read_text(encoding="utf-8") == body):  # 같은 자막이면 하나만 둔다
+        srt = unique(srt, a.replace)
+        srt.write_text(body, encoding="utf-8")
     mv = probe(Path(results[0]))
+    chap_lines, chap_notes = [], []
+    if fmt == "long" and ctx.chapters:  # 유튜브 설명란 챕터 (도움말 「Video chapters」 원문 확인 2026-12-17)
+        chap_lines = [f"{mmss(0 if i == 0 else c['start'])} {c['title']}" for i, c in enumerate(ctx.chapters)]
+        starts = [0.0] + [c["start"] for c in ctx.chapters[1:]] + [ctx.dur]
+        if len(ctx.chapters) < 3:
+            chap_notes.append("유튜브 챕터는 3개 이상이어야 표시됩니다 — 장을 하나 더 나누거나 설명란 챕터를 빼세요.")
+        if any(b - a < 10 for a, b in zip(starts, starts[1:])):
+            chap_notes.append("10초보다 짧은 장이 있습니다 — 유튜브 챕터는 장마다 10초 이상이어야 합니다.")
     out({"ok": True, "outputs": results, "srt": str(srt), "duration": round(mv.get("duration", 0), 2),
-         "size": [mv.get("width"), mv.get("height")], "loudness": loudness(Path(results[0])),
-         "caption_match_ratio": ratio, "recheck": recheck,
-         "low_match_cues": [c["text"] for c in cues if c["matched"] < 0.8], "differences": diffs[:20]})
+         **({"chapters_for_description": chap_lines, "chapter_notes": chap_notes} if fmt == "long" else {}),
+         "outro_seconds": round(ctx.outro, 2), "size": [mv.get("width"), mv.get("height")],
+         "loudness": loudness(Path(results[0])), "caption_match_ratio": ratio, "recheck": recheck,
+         "renders": timings, "low_match_cues": [c["text"] for c in timed if c["matched"] < 0.8],
+         "differences": diffs[:20]})
 
 
 def cmd_compare(a) -> None:
     from PIL import Image, ImageDraw
-    import shorts_design as sd
+    import motion
+    from motion import core
     clip_path = Path(a.clip).expanduser()
     clip, project = clip_paths(clip_path)
-    files, labels = [], []
-    for key, (short, label) in sd.DESIGNS.items():
-        found = sorted((project / "shorts").glob(f"{clip['output_name']}_시안{key}_{short}*.mp4"),
-                       key=lambda p: p.stat().st_mtime)
-        if found:
-            files.append(found[-1])
-            labels.append(f"시안 {key} · {label}")
+    fmt = clip.get("format", "shorts")
+    folder = project / ("shorts" if fmt == "shorts" else "long")
+    files = []
+    for key in motion.DESIGNS:
+        for p in sorted(folder.glob(f"{clip['output_name']}_{key}_*.mp4"), key=lambda q: q.stat().st_mtime):
+            if "비교" not in p.stem:
+                files.append(p)
+    files = files[-5:] if fmt == "shorts" else files[-2:]
     if len(files) < 2:
-        raise SystemExit("비교할 시안이 둘 이상 있어야 합니다. render --design all 을 먼저 실행하세요.")
-    lab = Image.new("RGB", (540 * len(files), 70), (236, 233, 228))
-    d = ImageDraw.Draw(lab)
-    f = sd.font("sans_sb", 30)
-    for i, text in enumerate(labels):
-        d.text((i * 540 + (540 - d.textlength(text, font=f)) / 2, 18), text, font=f, fill=(40, 36, 32))
+        raise SystemExit("비교할 영상이 둘 이상 있어야 합니다. render 로 형식·색을 둘 이상 만드세요.")
+    labels = [p.stem[len(clip["output_name"]) + 1:].replace("_", " · ") for p in files]
+    n = len(files)
+    f = core.font("sans_sb", 30)
+    if fmt == "shorts":
+        lab = Image.new("RGB", (540 * n, 70), (236, 233, 228))
+        d = ImageDraw.Draw(lab)
+        for i, text in enumerate(labels):
+            d.text((i * 540 + 270, 35), text, font=f, fill=(40, 36, 32), anchor="mm")
+        stack = "".join(f"[s{i}]" for i in range(n)) + f"hstack=inputs={n}[top];[top][{n}:v]vstack=inputs=2[v]"
+        scale = "540:960"
+    else:
+        lab = Image.new("RGB", (960, 60 * n), (236, 233, 228))
+        d = ImageDraw.Draw(lab)
+        for i, text in enumerate(labels):
+            d.text((480, 30 + i * 60), text, font=f, fill=(40, 36, 32), anchor="mm")
+        stack = "".join(f"[s{i}]" for i in range(n)) + f"vstack=inputs={n}[top];[top][{n}:v]vstack=inputs=2[v]"
+        scale = "960:540"
     lab_path = project / "work" / clip["id"] / "compare_labels.png"
+    lab_path.parent.mkdir(parents=True, exist_ok=True)
     lab.save(lab_path)
     ins = sum((["-i", str(p)] for p in files), []) + ["-i", str(lab_path)]
-    n = len(files)
-    graph = ";".join(f"[{i}:v]scale=540:960[s{i}]" for i in range(n)) + ";" + \
-        "".join(f"[s{i}]" for i in range(n)) + f"hstack=inputs={n}[top];[top][{n}:v]vstack=inputs=2[v]"
-    dest = unique(project / "shorts" / f"{clip['output_name']}_시안비교.mp4", a.replace)
+    graph = ";".join(f"[{i}:v]scale={scale}[s{i}]" for i in range(n)) + ";" + stack
+    dest = unique(folder / f"{clip['output_name']}_비교.mp4", a.replace)
     run_ff([*ins, "-filter_complex", graph, "-map", "[v]", "-map", "0:a", "-shortest", "-c:v", "libx264",
             "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart",
             str(dest)])
     out({"ok": True, "comparison_video": str(dest), "designs": labels})
+
+
+CLAUSE_END = re.compile(r"(서|고|니까|으니|면|면서|면서도|는데|은데|ㄴ데|지만|어도|아도|라고|다가|도록|려고|듯이)$")
+
+
+def draft_lines(words: list, max_chars: int = 18, min_chars: int = 6, pause: float = 0.45) -> list:
+    """대본 낱말(시간 포함)을 자막 줄로 나눈다 — 쉼·문장부호에서 먼저, 길면 어색하지 않은 자리에서.
+
+    한 줄은 글자 수(띄어쓰기 빼고) max_chars 이하. 줄 끝 마침표·쉼표는 뗀다(물음표·느낌표·따옴표는 둔다).
+    """
+    from motion import core
+
+    def n(ws):
+        return sum(len(w["word"].strip()) for w in ws)
+
+    lines, cur = [], []
+    for w in words:
+        t = w["word"].strip()
+        if not t:
+            continue
+        if cur:
+            prev = cur[-1]
+            p = prev["word"].strip()
+            gap = w["start"] - prev["end"]
+            end_sent = p.rstrip("”\"’'").endswith((".", "?", "!"))
+            if (end_sent and n(cur) >= 4) or (gap >= pause and n(cur) >= min_chars) or \
+                    (p.endswith(",") and n(cur) >= 12):
+                lines.append(cur)
+                cur = []
+            elif n(cur) + len(t) > max_chars:
+                # 마지막 몇 낱말 가운데 끊기 가장 자연스러운 자리를 고른다
+                def cost(a_, b_):  # 이음말(~서·~고·~니까…) 뒤는 끊기 좋은 자리
+                    return core.break_cost(a_, b_) - (150 if CLAUSE_END.search(a_.strip(".,?!”\"")) else 0)
+
+                best_k, best = len(cur), cost(cur[-1]["word"], t)
+                for k in range(len(cur) - 1, max(0, len(cur) - 4), -1):
+                    c = cost(cur[k - 1]["word"], cur[k]["word"]) + (len(cur) - k) * 40
+                    if n(cur[:k]) >= min_chars and c < best:
+                        best_k, best = k, c
+                lines.append(cur[:best_k])
+                cur = cur[best_k:]
+        cur.append({**w, "word": t})
+    if cur:
+        lines.append(cur)
+    out_lines = []
+    for ws in lines:
+        text = " ".join(w["word"] for w in ws)
+        text = text.rstrip(".,").replace(". ", " ").strip()
+        out_lines.append({"text": text, "start": round(ws[0]["start"], 2), "end": round(ws[-1]["end"], 2)})
+    return out_lines
+
+
+def cmd_draft_cues(a) -> None:
+    clip_path = Path(a.clip).expanduser()
+    clip, project = clip_paths(clip_path)
+    words = words_through_keep(transcript_words(project), clip["keep"])
+    lines = draft_lines(words, a.max_chars)
+    dest = unique(clip_path.with_name(f"{clip_path.stem}_자막초안.txt"), False)
+    dest.write_text("\n".join(c["text"] for c in lines) + "\n", encoding="utf-8")
+    out({"ok": True, "draft": str(dest), "lines": len(lines),
+         "preview": [f"{mmss(c['start'])} {c['text']}" for c in lines[:12]],
+         "next": "이 초안을 Read 로 처음부터 끝까지 읽고, 음성 인식이 잘못 들은 곳만 고쳐(말을 다듬지 않는다) "
+                 "clip 의 cues 에 한 줄씩 넣는다."})
 
 
 # ---------- 업로드 전 점검 ----------
@@ -698,15 +770,24 @@ def cmd_validate(a) -> None:
     v = probe(Path(a.video).expanduser())
     errors, warnings = [], []
     w, h, dur = v.get("width"), v.get("height"), v.get("duration", 0)
-    if not w or not h or w >= h:
-        errors.append("세로 영상이 아닙니다 — 쇼츠는 세로(9:16) 또는 정사각형이어야 합니다.")
+    if a.long:  # 롱폼 하이라이트(가로)
+        if not w or not h or w <= h:
+            errors.append("가로 영상이 아닙니다 — 롱폼 하이라이트는 가로(16:9)입니다.")
+        elif (w, h) != (1920, 1080):
+            warnings.append(f"해상도 {w}x{h} — 1920x1080 을 권장합니다.")
+        if dur < 60:
+            warnings.append(f"길이 {dur:.1f}초 — 1분이 안 되는 가로 영상입니다. 쇼츠로 만드시려면 세로 형식을 쓰세요.")
+    elif not w or not h or w >= h:
+        errors.append("세로 영상이 아닙니다 — 쇼츠는 세로(9:16) 또는 정사각형이어야 합니다. 롱폼이면 --long 을 붙이세요.")
     elif (w, h) != (1080, 1920):
         warnings.append(f"해상도 {w}x{h} — 1080x1920 을 권장합니다.")
-    if dur > SHORTS_MAX_SECONDS:
+    if a.long:
+        pass
+    elif dur > SHORTS_MAX_SECONDS:
         errors.append(f"길이 {dur:.1f}초 — 쇼츠는 3분(180초) 이하여야 합니다.")
     elif dur > 60:
         warnings.append(f"길이 {dur:.1f}초 — 60초를 넘으면 저작권 음악 클레임 시 전 세계 차단 대상이 됩니다(아래 참고).")
-    if a.has_music and dur > 60:
+    if a.has_music and dur > 60 and not a.long:
         errors.append("음악(찬양 등)이 들어간 60초 초과 쇼츠는 Content ID 클레임이 걸리면 전 세계에서 차단됩니다. "
                       "찬양 구간을 빼거나 60초 이하로 줄이세요.")
     title = a.title or ""
@@ -743,18 +824,25 @@ def main(argv: list[str]) -> int:
     s.add_argument("--keep-pause", type=float, default=0.38)
     s = sub.add_parser("frame"); s.add_argument("--project"); s.add_argument("--video"); s.add_argument("--at", required=True)
     s.add_argument("--grid", action="store_true"); s.add_argument("--out")
-    s = sub.add_parser("preview"); s.add_argument("--clip", required=True); s.add_argument("--at")
-    s.add_argument("--caption")
-    s = sub.add_parser("render"); s.add_argument("--clip", required=True); s.add_argument("--design", default="all")
+    s = sub.add_parser("preview"); s.add_argument("--clip", required=True); s.add_argument("--design")
+    s.add_argument("--palette"); s.add_argument("--palettes", action="store_true")
+    s = sub.add_parser("render"); s.add_argument("--clip", required=True); s.add_argument("--design")
+    s.add_argument("--palette")
     s.add_argument("--no-recheck", action="store_true"); s.add_argument("--replace", action="store_true")
     s = sub.add_parser("compare"); s.add_argument("--clip", required=True); s.add_argument("--replace", action="store_true")
+    s = sub.add_parser("draft-cues"); s.add_argument("--clip", required=True); s.add_argument("--max-chars", type=int, default=18)
     s = sub.add_parser("validate"); s.add_argument("--video", required=True); s.add_argument("--title")
     s.add_argument("--description-file"); s.add_argument("--hashtags"); s.add_argument("--has-music", action="store_true")
+    s.add_argument("--long", action="store_true", help="롱폼 하이라이트(가로) 점검")
     a = p.parse_args(argv[1:])
     handlers = {"fetch": cmd_fetch, "use": cmd_use, "transcribe": cmd_transcribe, "transcript": cmd_transcript,
                 "pauses": cmd_pauses, "frame": cmd_frame, "preview": cmd_preview, "render": cmd_render,
-                "compare": cmd_compare, "validate": cmd_validate}
-    handlers[a.cmd](a)
+                "compare": cmd_compare, "draft-cues": cmd_draft_cues, "validate": cmd_validate}
+    try:
+        handlers[a.cmd](a)
+    except LookupError as e:  # 형식·색 이름 문제 — 목사님께 여쭐 말
+        out({"ok": False, "ask": str(e)})
+        return 2
     return 0
 
 

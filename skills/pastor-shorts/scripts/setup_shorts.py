@@ -42,15 +42,17 @@ PRETENDARD = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/"
 GOOGLE_FONTS = "https://github.com/google/fonts/raw/main/ofl/"
 FONT_FILES = {
     **{f"Pretendard-{w}.otf": f"{PRETENDARD}packages/pretendard/dist/public/static/Pretendard-{w}.otf"
-       for w in ("Light", "Regular", "Medium", "SemiBold", "ExtraBold")},
+       for w in ("Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black")},
     **{f"NanumMyeongjo-{w}.ttf": f"{GOOGLE_FONTS}nanummyeongjo/NanumMyeongjo-{w}.ttf"
        for w in ("Regular", "Bold", "ExtraBold")},
+    **{f"GowunBatang-{w}.ttf": f"{GOOGLE_FONTS}gowunbatang/GowunBatang-{w}.ttf" for w in ("Regular", "Bold")},
     "Marcellus-Regular.ttf": f"{GOOGLE_FONTS}marcellus/Marcellus-Regular.ttf",
 }
 FONT_LICENSES = {
     "LICENSE-Pretendard.txt": f"{PRETENDARD}LICENSE",
     "OFL-NanumMyeongjo.txt": f"{GOOGLE_FONTS}nanummyeongjo/OFL.txt",
     "OFL-Marcellus.txt": f"{GOOGLE_FONTS}marcellus/OFL.txt",
+    "OFL-GowunBatang.txt": f"{GOOGLE_FONTS}gowunbatang/OFL.txt",
 }
 
 FFMPEG_FILTERS = ["silencedetect", "loudnorm", "ebur128", "gblur", "alphamerge", "overlay", "concat", "afade"]
